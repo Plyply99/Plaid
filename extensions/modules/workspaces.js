@@ -62,7 +62,7 @@ export class Workspaces extends PlaidSubsystem {
         // renders as a duplicate "Workspace 1".
         if (ws === this.core._backgroundAppParkingWs) return;
         const layout = this.core.windows.getWorkspaceLayout(ws);
-        this.showPopup(`Workspace ${this.core.geometry.bgAppRealToDisplay(this.core.geometry.wsIndex(ws)) + 1}`,
+        this.showPopup(`Workspace ${this.core.geometry.displayNumber(ws)}`,
             `Layout: ${LAYOUT_NAMES[layout] || layout}`, 3000, null,
             global.display.get_current_monitor());
     }

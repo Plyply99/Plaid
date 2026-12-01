@@ -315,7 +315,13 @@ export class Monitors extends PlaidSubsystem {
         // moment later.
         if (this.core._monitorsSettling || this.core._monitorConnPartial) return;
         if (!this.core._windowWorkspaces.has(win)) {
-            this.setWindowMonitor(win, mon);
+            // Remember the monitor of a normal window that is about to be
+            // added, but never track unmanaged windows. The BGAPP, the DDT,
+            // skip-taskbar popups and transients have no tiling group; the
+            // display-evacuation pass iterates _windowMonitors and would
+            // otherwise move, count and re-park them.
+            if (this.core.windows && this.core.windows.shouldManage(win))
+                this.setWindowMonitor(win, mon);
             return;
         }
         if (win._plaidMonitorRegroupId) return;
@@ -598,6 +604,13 @@ export class Monitors extends PlaidSubsystem {
             const groups = new Map();
             for (const win of [...map.keys()]) {
                 if (!win.get_compositor_private()) continue;
+                // _windowMonitors can also hold unmanaged windows (BGAPP,
+                // popups, transients) from window-entered-monitor events.
+                // They have no tiling group and must never be evacuated,
+                // counted, or given a target workspace.
+                if (!this.core._windowWorkspaces.has(win) ||
+                    win === this.core._backgroundAppWin)
+                    continue;
                 const prev = map.get(win);
                 if (!prev || connected.has(prev)) continue;
                 const source = this._sourceWorkspace(win);
@@ -629,14 +642,22 @@ export class Monitors extends PlaidSubsystem {
                     if (!knownEvacuated.has(d.win)) {
                         movedCount++;
                         lostConnectors.add(d.prev);
-                        const idx = this.core.geometry.wsIndex(target) + 1;
-                        if (idx >= 1) targetIndexes.add(idx);
+                        // Use the UI number, not the raw index: the hidden
+                        // BGAPP parking slot sits at index 0 and would shift
+                        // every target workspace by one.
+                        const num = this.core.geometry.displayNumber(target);
+                        if (num >= 1) targetIndexes.add(num);
                     }
                 }
             }
 
             for (const win of [...map.keys()]) {
                 if (!win.get_compositor_private()) continue;
+                // Same unmanaged-window guard as the grouping pass: only
+                // managed windows participate in return/regroup.
+                if (!this.core._windowWorkspaces.has(win) ||
+                    win === this.core._backgroundAppWin)
+                    continue;
                 const prev = map.get(win);
                 const entry = this._evacuated.get(win);
                 const detached = !!(prev && !connected.has(prev));

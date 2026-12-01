@@ -17,6 +17,12 @@ Releases older than v50.43 predate this changelog; see the git history and the
 - **The Background App stays plain.** It no longer picks up a rounded border,
   mask or blur before it is parked, so the desktop background keeps clean
   square edges instead of showing Flair.
+- **Display-change popups use the workspace numbers you see.** The hidden
+  background-app workspace is no longer counted, so evacuated windows are
+  reported on the correct workspace.
+- **Display-change popups only count real tiled windows.** The background app
+  and unmanaged windows are no longer moved or counted, so the number and
+  workspace match what actually left the display.
 
 ## v51.32 — 2026-11-23
 

@@ -131,6 +131,50 @@ test('_bgAppRealToDisplay shifts indices after a parking slot (regression: bare 
   assert.equal(self._bgAppRealToDisplay(5), 4);
 });
 
+test('_displayNumber: 1-based UI numbers with no parking workspace', () => {
+  const self = makeSelf({}, { _backgroundAppParkingWs: null });
+  const byWs = new Map();
+  self.geometry.wsIndex = (w) => byWs.get(w) ?? -1;
+  for (const real of [0, 1, 2, 4, 7, 12]) {
+    const ws = {};
+    byWs.set(ws, real);
+    assert.equal(self.geometry.displayNumber(ws), real + 1);
+  }
+});
+
+test('_displayNumber: a front parking slot is never counted', () => {
+  const parking = {};
+  const self = makeSelf({}, { _backgroundAppParkingWs: parking });
+  const byWs = new Map();
+  self.geometry.wsIndex = (w) => (w === parking ? 0 : (byWs.get(w) ?? -1));
+  // Real index N is the user's Nth workspace, not the (N+1)th, for any N.
+  for (const real of [1, 2, 3, 4, 7, 12]) {
+    const ws = {};
+    byWs.set(ws, real);
+    assert.equal(self.geometry.displayNumber(ws), real,
+      `real ${real} keeps UI number ${real}`);
+  }
+});
+
+test('_displayNumber: a middle parking slot shifts only workspaces after it', () => {
+  const parking = {};
+  const self = makeSelf({}, { _backgroundAppParkingWs: parking });
+  const byWs = new Map();
+  self.geometry.wsIndex = (w) => (w === parking ? 3 : (byWs.get(w) ?? -1));
+  for (const [real, expected] of [[0, 1], [1, 2], [2, 3], [4, 4], [5, 5], [9, 9]]) {
+    const ws = {};
+    byWs.set(ws, real);
+    assert.equal(self.geometry.displayNumber(ws), expected,
+      `real ${real} -> UI ${expected}`);
+  }
+});
+
+test('_displayNumber: a missing workspace is -1', () => {
+  const self = makeSelf({}, { _backgroundAppParkingWs: null });
+  self.geometry.wsIndex = () => -1;
+  assert.equal(self.geometry.displayNumber({}), -1);
+});
+
 test('maskSdfRect: healthy Wayland window (frame == buffer) keeps a full-actor rect', () => {
   const win = fakeWin({
     frame: { x: 0, y: 0, width: 200, height: 100 },

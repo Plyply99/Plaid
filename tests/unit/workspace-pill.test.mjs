@@ -20,18 +20,24 @@ class Box {
   add_style_pseudo_class() {}
 }
 
-function setup() {
+function setup({ n = 3, parkingAt = -1 } = {}) {
   const old = { Label: St.Label, Tracker: Shell.WindowTracker, Align: Clutter.ActorAlign, wm: global.workspace_manager, display: global.display };
   let made = 0;
   St.Label = class extends Box { constructor(p) { super(); this.text = p.text; made++; } };
   Shell.WindowTracker = { get_default: () => ({ get_window_app: w => ({ get_icon: () => `icon-${w.get_title()}` }) }) };
   Clutter.ActorAlign ??= { CENTER: 2 };
   let active = 0;
-  global.workspace_manager = { n_workspaces: 3, get_active_workspace_index: () => active, get_n_workspaces: () => 3,
-    get_workspace_by_index: () => null };
+  const workspaces = Array.from({ length: n }, () => ({}));
+  global.workspace_manager = {
+    n_workspaces: n,
+    get_active_workspace_index: () => active,
+    get_n_workspaces: () => n,
+    get_workspace_by_index: (i) => workspaces[i] ?? null,
+  };
   const display = { focus_window: null };
   global.display = { ...(old.display ?? {}), get focus_window() { return display.focus_window; } };
-  const self = makeSelf({ enabled: true });
+  const self = makeSelf({ enabled: true },
+    parkingAt >= 0 ? { _backgroundAppParkingWs: workspaces[parkingAt] } : {});
   const numbers = new Box(), icon = new Box(), title = new Box();
   Object.assign(self, { _workspacePill: new Box(), _workspacePillNumbers: numbers, _workspacePillIcon: icon, _workspacePillTitle: title });
   const restore = () => {
@@ -82,6 +88,25 @@ test('workspace pill: a focus change in the same workspace keeps the numbers row
     assert.equal(s.numbers.get_children()[1], s.icon);
   } finally {
     s.restore();
+  }
+});
+
+test('workspace pill: numbers skip the hidden parking slot for any workspace count', () => {
+  for (const n of [2, 4, 5, 7]) {
+    const s = setup({ n, parkingAt: 0 });
+    try {
+      s.display.focus_window = null;
+      s.setActive(1);
+      s.self.workspacePill.updateWorkspacePill();
+      const labels = s.numbers.get_children()
+        .filter(c => c !== s.icon)
+        .map(c => c.text);
+      assert.deepEqual(labels,
+        Array.from({ length: n - 1 }, (_, i) => String(i + 1)),
+        `n=${n}: parking slot omitted, UI numbers contiguous`);
+    } finally {
+      s.restore();
+    }
   }
 });
 

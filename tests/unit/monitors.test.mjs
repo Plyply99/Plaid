@@ -340,6 +340,29 @@ test('Monitors: entering a monitor while settling does not regroup', () => {
   });
 });
 
+test('Monitors: window-entered-monitor does not track unmanaged windows', () => {
+  withMonitors(0, () => {
+    const self = makeSelf({}, {
+      _backgroundAppWin: null,
+      _monitorsSettling: false,
+      _monitorConnPartial: false,
+    });
+    self._windowMonitors = new Map();
+    const bg = fakeWin();
+    const skip = fakeWin({ skipTaskbar: true });
+    const normal = fakeWin();
+    self._backgroundAppWin = bg;
+
+    self.monitors.onWindowEnteredMonitor(bg, 1);
+    self.monitors.onWindowEnteredMonitor(skip, 1);
+    self.monitors.onWindowEnteredMonitor(normal, 1);
+
+    assert.equal(self._windowMonitors.has(bg), false, 'BGAPP is not tracked');
+    assert.equal(self._windowMonitors.has(skip), false, 'skip-taskbar popup is not tracked');
+    assert.equal(self._windowMonitors.has(normal), true, 'a normal window is still tracked');
+  });
+});
+
 test('bsp: inserting a window prunes a closed window from the tree first', () => {
   withMonitors(0, () => {
     const self = makeSelf({ 'inside-gap': 8 });
@@ -645,36 +668,48 @@ test('Monitors: the settled pass regroups windows and retiles', () => {
 });
 
 
-test('Monitors: evacuation targets are distinct unused workspaces', () => {
-  const occupied = () => ({ list_windows: () => [{}] });
-  const ws1 = occupied();
-  const ws2 = occupied();
-  const ws3 = occupied();
-  const list = [ws1, ws2, ws3];
-  const wm = {
-    get_n_workspaces: () => list.length,
-    get_workspace_by_index: (i) => list[i] ?? null,
-    get_active_workspace: () => ws1,
-    append_new_workspace: () => {
-      const ws = { list_windows: () => [] };
-      list.push(ws);
-      return ws;
-    },
-  };
+test('Monitors: evacuation targets are distinct unused workspaces for any layout', () => {
+  // Index 0 is always the reserved front parking, so every case models the
+  // real steady state. Only the user workspaces (1..n-1) vary.
+  const cases = [
+    { name: 'all user occupied', n: 4, occupied: [1, 2, 3], expect: [4, 5] },
+    { name: 'empty middle', n: 5, occupied: [1, 2, 4], expect: [3, 5] },
+    { name: 'empty after active', n: 5, occupied: [1, 3, 4], expect: [2, 5] },
+    { name: 'empty before last', n: 6, occupied: [1, 2, 3, 5], expect: [4, 6] },
+    { name: 'active user empty', n: 4, occupied: [2, 3], expect: [1, 4] },
+    { name: 'active user empty in the middle', n: 5, active: 2, occupied: [1, 3, 4], expect: [2, 5] },
+    { name: 'active empty after another empty', n: 5, occupied: [2, 4], expect: [3, 1] },
+  ];
   const old = globalThis.global.workspace_manager;
   const oldTime = globalThis.global.get_current_time;
-  globalThis.global.workspace_manager = wm;
   globalThis.global.get_current_time = () => 1;
   try {
-    const self = makeSelf();
-    const used = new Set();
-    const a = self.monitors._pickEvacuationWorkspace('DP-1|1', used);
-    const b = self.monitors._pickEvacuationWorkspace('DP-1|2', used);
-    assert.notEqual(a, b);
-    assert.equal(a, list[3]);
-    assert.equal(b, list[4]);
-    assert.equal(self.monitors._createdEvacTargets.has(a), true);
-    assert.equal(self.monitors._createdEvacTargets.has(b), true);
+    for (const c of cases) {
+      const list = [];
+      for (let i = 0; i < c.n; i++) {
+        list.push({
+          list_windows: () => (c.occupied.includes(i) ? [{}] : []),
+        });
+      }
+      const wm = {
+        get_n_workspaces: () => list.length,
+        get_workspace_by_index: (i) => list[i] ?? null,
+        get_active_workspace: () => list[c.active ?? 1],
+        append_new_workspace: () => {
+          const ws = { list_windows: () => [] };
+          list.push(ws);
+          return ws;
+        },
+      };
+      globalThis.global.workspace_manager = wm;
+      const self = makeSelf({}, { _backgroundAppParkingWs: list[0] });
+      const used = new Set();
+      const a = self.monitors._pickEvacuationWorkspace(`${c.name}|1`, used);
+      const b = self.monitors._pickEvacuationWorkspace(`${c.name}|2`, used);
+      assert.notEqual(a, b, `${c.name}: targets are distinct`);
+      assert.equal(list.indexOf(a), c.expect[0], `${c.name}: first target`);
+      assert.equal(list.indexOf(b), c.expect[1], `${c.name}: second target`);
+    }
   } finally {
     globalThis.global.workspace_manager = old;
     globalThis.global.get_current_time = oldTime;
@@ -775,6 +810,167 @@ test('Monitors: disjoint source workspaces evacuate to separate unused workspace
   }
 });
 
+
+test('Monitors: unmanaged windows are not evacuated or counted', () => {
+  const makeWs = (windows = []) => ({ windows, list_windows() { return this.windows; } });
+  const parking = makeWs([]);
+  const ws1 = makeWs([{}]);
+  const ws2 = makeWs([{}]);
+  const ws3 = makeWs([]);
+  const list = [parking, ws1, ws2, ws3];
+  const wm = {
+    get_n_workspaces: () => list.length,
+    get_workspace_by_index: (i) => list[i] ?? null,
+    get_active_workspace: () => ws1,
+    append_new_workspace: () => {
+      const ws = makeWs([]);
+      list.push(ws);
+      return ws;
+    },
+    remove_workspace: () => {},
+  };
+  const old = globalThis.global.workspace_manager;
+  const oldTime = globalThis.global.get_current_time;
+  globalThis.global.workspace_manager = wm;
+  globalThis.global.get_current_time = () => 1;
+  try {
+    const self = makeSelf({}, { _backgroundAppParkingWs: parking });
+    self.monitors.connectors = () => ['eDP-1', 'HDMI-1'];
+    self.monitors.regroupWindow = () => {};
+    self.layouts.retileWorkspace = () => {};
+    self.layouts.retileAll = () => {};
+    self.borders.updateBorders = () => {};
+    const popups = [];
+    self.workspaces.showPopup = (...args) => popups.push(args);
+    self.signals.addTimeout = (_delay, cb) => { cb(); return 1; };
+    self.windows.getWorkspaceLayout = () => 'floating';
+
+    const managed = fakeWin({ id: 21, monitor: 0 });
+    managed.get_compositor_private = () => ({});
+    managed._plaidHomeWs = ws2;
+    managed._currentWs = ws1;
+    managed.get_workspace = () => managed._currentWs;
+    managed.change_workspace = (target) => {
+      const cur = managed._currentWs;
+      if (cur && cur.windows) {
+        const i = cur.windows.indexOf(managed);
+        if (i >= 0) cur.windows.splice(i, 1);
+      }
+      target.windows.push(managed);
+      managed._currentWs = target;
+    };
+    self._windowWorkspaces.set(managed, ws2);
+    self._windowMonitors.set(managed, 'DP-1');
+    ws1.windows.push(managed);
+
+    const bg = fakeWin({ id: 22, monitor: 0 });
+    bg.get_compositor_private = () => ({});
+    bg._currentWs = parking;
+    bg.get_workspace = () => bg._currentWs;
+    bg.change_workspace = (target) => { bg._currentWs = target; };
+
+    const unmanaged = fakeWin({ id: 23, monitor: 0 });
+    unmanaged.get_compositor_private = () => ({});
+    unmanaged._currentWs = ws1;
+    unmanaged.get_workspace = () => unmanaged._currentWs;
+    unmanaged.change_workspace = (target) => { unmanaged._currentWs = target; };
+
+    self._windowMonitors.set(bg, 'DP-1');
+    self._windowMonitors.set(unmanaged, 'DP-1');
+    self._backgroundAppWin = bg;
+
+    self.monitors.processMonitorsChanged();
+
+    assert.equal(managed.get_workspace(), ws3, 'managed window evacuated');
+    assert.equal(bg.get_workspace(), parking, 'BGAPP stays parked');
+    assert.equal(unmanaged.get_workspace(), ws1, 'unmanaged window stays put');
+    assert.equal(popups.length, 1);
+    assert.equal(popups[0][0], 'DP-1 disconnected');
+    assert.match(popups[0][1], /1 window moved to Workspace 3/);
+  } finally {
+    globalThis.global.workspace_manager = old;
+    globalThis.global.get_current_time = oldTime;
+  }
+});
+
+test('Monitors: evacuation popup uses UI workspace numbers with BGAPP parking', () => {
+  const old = globalThis.global.workspace_manager;
+  const oldTime = globalThis.global.get_current_time;
+  globalThis.global.get_current_time = () => 1;
+  try {
+    // The parking slot is always index 0. Run the same scenario for several
+    // user workspace counts so the popup can't be hardcoded to one number.
+    for (const N of [4, 5, 7, 10]) {
+      const makeWs = (windows = []) => ({ windows, list_windows() { return this.windows; } });
+      const parking = makeWs([]);
+      // UI WS1..WS(N-1) are occupied; WSN is the empty target.
+      const userWs = [];
+      for (let i = 0; i < N; i++)
+        userWs.push(makeWs(i < N - 1 ? [{}] : []));
+      const list = [parking, ...userWs];
+      const wm = {
+        get_n_workspaces: () => list.length,
+        get_workspace_by_index: (i) => list[i] ?? null,
+        get_active_workspace: () => userWs[0],
+        append_new_workspace: () => {
+          const ws = makeWs([]);
+          list.push(ws);
+          return ws;
+        },
+        remove_workspace: () => {},
+      };
+      globalThis.global.workspace_manager = wm;
+
+      const self = makeSelf({}, { _backgroundAppParkingWs: parking });
+      self.monitors.connectors = () => ['eDP-1', 'HDMI-1'];
+      self.monitors.regroupWindow = () => {};
+      self.layouts.retileWorkspace = () => {};
+      self.layouts.retileAll = () => {};
+      self.borders.updateBorders = () => {};
+      const popups = [];
+      self.workspaces.showPopup = (...args) => popups.push(args);
+      self.signals.addTimeout = (_delay, cb) => { cb(); return 1; };
+      self.windows.getWorkspaceLayout = () => 'floating';
+
+      const w1 = fakeWin({ id: 11, monitor: 0 });
+      const w2 = fakeWin({ id: 12, monitor: 0 });
+      for (const [win, source] of [[w1, userWs[1]], [w2, userWs[2]]]) {
+        win.get_compositor_private = () => ({});
+        win._plaidHomeWs = source;
+        win._currentWs = userWs[0];
+        win.get_workspace = () => win._currentWs;
+        win.change_workspace = (target) => {
+          const cur = win._currentWs;
+          if (cur && cur.windows) {
+            const i = cur.windows.indexOf(win);
+            if (i >= 0) cur.windows.splice(i, 1);
+          }
+          target.windows.push(win);
+          win._currentWs = target;
+        };
+        self._windowWorkspaces.set(win, source);
+        self._windowMonitors.set(win, 'DP-1');
+        win._currentWs.windows.push(win);
+      }
+
+      self.monitors.processMonitorsChanged();
+
+      const target = userWs[N - 1];
+      assert.equal(w1.get_workspace(), target, `N=${N}: first target is UI WS${N}`);
+      assert.notEqual(w2.get_workspace(), target, `N=${N}: second target is distinct`);
+      assert.equal(popups.length, 1, `N=${N}: one popup`);
+      assert.equal(popups[0][0], 'DP-1 disconnected');
+      assert.match(popups[0][1],
+        new RegExp(`2 windows moved to Workspaces ${N}–${N + 1}`),
+        `N=${N}: targets use UI numbers`);
+      assert.ok(!new RegExp(`${N + 1}–${N + 2}`).test(popups[0][1]),
+        `N=${N}: hidden parking slot is not counted`);
+    }
+  } finally {
+    globalThis.global.workspace_manager = old;
+    globalThis.global.get_current_time = oldTime;
+  }
+});
 
 test('Monitors: formats evacuation target workspace lists', () => {
   const self = makeSelf();

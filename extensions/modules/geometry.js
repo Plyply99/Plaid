@@ -73,4 +73,14 @@ export class Geometry {
         return -1;
     }
 
+    // The 1-based number the UI shows for a workspace, with the hidden BGAPP
+    // parking slot removed. Every user-facing label must go through this:
+    // using the raw wsIndex() counts the parking slot and shifts the number
+    // by one whenever BGAPP is enabled.
+    displayNumber(ws) {
+        const real = this.wsIndex(ws);
+        if (real < 0) return -1;
+        return this.bgAppRealToDisplay(real) + 1;
+    }
+
 }

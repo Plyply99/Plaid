@@ -44,6 +44,15 @@ test('_bspRemove: removing the last window yields an empty node', () => {
   assert.equal(self._bspRemove(leaf(a), a).type, 'empty');
 });
 
+test('_bspRemove: collapses a vertical split from the second child', () => {
+  const self = makeSelf();
+  const a = W('a'), b = W('b');
+  const tree = split('v', 0.5, leaf(a), leaf(b));
+  const after = self._bspRemove(tree, b);
+  assert.equal(after.type, 'leaf');
+  assert.equal(after.window, a);
+});
+
 test('_bspRemove: unknown window leaves the tree intact', () => {
   const self = makeSelf();
   const a = W('a'), b = W('b'), z = W('z');
@@ -84,12 +93,33 @@ test('_bspTagGeometry assigns rects honouring the gap', () => {
     { x: 100, y: 0, w: 100, h: 100 });
 });
 
+test('_bspTagGeometry assigns rects for a vertical split', () => {
+  const self = makeSelf();
+  const a = W('a'), b = W('b');
+  const tree = split('v', 0.5, leaf(a), leaf(b));
+  self._bspTagGeometry(tree, 0, 0, 200, 100, 0);
+  assert.deepEqual(
+    { x: tree.first._x, y: tree.first._y, w: tree.first._w, h: tree.first._h },
+    { x: 0, y: 0, w: 200, h: 50 });
+  assert.deepEqual(
+    { x: tree.second._x, y: tree.second._y, w: tree.second._w, h: tree.second._h },
+    { x: 0, y: 50, w: 200, h: 50 });
+});
+
 test('_bspFindLeafAtPoint resolves the leaf under a point', () => {
   const self = makeSelf();
   const a = W('a'), b = W('b');
   const tree = split('h', 0.5, leaf(a), leaf(b));
   assert.equal(self._bspFindLeafAtPoint(tree, 0, 0, 200, 100, 20, 50, 0).window, a);
   assert.equal(self._bspFindLeafAtPoint(tree, 0, 0, 200, 100, 180, 50, 0).window, b);
+});
+
+test('_bspFindLeafAtPoint resolves a vertical split', () => {
+  const self = makeSelf();
+  const a = W('a'), b = W('b');
+  const tree = split('v', 0.5, leaf(a), leaf(b));
+  assert.equal(self._bspFindLeafAtPoint(tree, 0, 0, 200, 100, 100, 20, 0).window, a);
+  assert.equal(self._bspFindLeafAtPoint(tree, 0, 0, 200, 100, 100, 80, 0).window, b);
 });
 
 test('_bspReplaceLeaf replaces a target leaf with a split holding the new window', () => {
@@ -100,6 +130,17 @@ test('_bspReplaceLeaf replaces a target leaf with a split holding the new window
   const replaced = self._bspReplaceLeaf(tree, tree, b, 0.7);
   assert.equal(replaced.type, 'split');
   assert.equal(replaced.ratio, 0.7);
+  assert.equal(replaced.first.window, a);
+  assert.equal(replaced.second.window, b);
+});
+
+test('_bspReplaceLeaf picks the vertical direction for a tall leaf', () => {
+  const self = makeSelf({ 'dwindle-ratio': 0.5 });
+  const a = W('a'), b = W('b');
+  const tree = leaf(a);
+  tree._w = 100; tree._h = 200;
+  const replaced = self._bspReplaceLeaf(tree, tree, b, null);
+  assert.equal(replaced.direction, 'v');
   assert.equal(replaced.first.window, a);
   assert.equal(replaced.second.window, b);
 });

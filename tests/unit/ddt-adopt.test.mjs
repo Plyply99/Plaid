@@ -27,6 +27,33 @@ test('adoptExistingDropdown: adopts a matching surviving DDT window', () => {
     assert.equal(core.dropdown.core._dropdownWin, win);
 });
 
+test('adoptExistingDropdown: scans beyond the first workspace', () => {
+    const decoy = fakeWin();
+    decoy._plaidDdt = true;
+    decoy._plaidDdtCommand = 'other-terminal';
+    decoy.delete = () => {};
+    const target = fakeWin();
+    target._plaidDdt = true;
+    target._plaidDdtCommand = 'ghostty';
+    const workspaces = [
+        { list_windows: () => [] },
+        { list_windows: () => [decoy] },
+        { list_windows: () => [] },
+        { list_windows: () => [target] },
+    ];
+    const wm = {
+        get_n_workspaces: () => workspaces.length,
+        get_workspace_by_index: (i) => workspaces[i],
+    };
+    const core = makeSelf({ 'dropdown-terminal-command': 'ghostty' });
+
+    withGlobal({ workspace_manager: wm, get_current_time: () => 0 }, () => {
+        core.dropdown.adoptExistingDropdown();
+    });
+
+    assert.equal(core.dropdown.core._dropdownWin, target);
+});
+
 test('adoptExistingDropdown: closes a window from a different command', () => {
     const win = fakeWin();
     win._plaidDdt = true;

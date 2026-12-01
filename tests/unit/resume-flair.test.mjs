@@ -68,12 +68,21 @@ test('adoptExistingDropdown: recognizes a surviving terminal by process marker',
   sessionState.ddtPid = 0;
   const win = fakeWin({ minimized: false });
   // Simulate the JS wrapper being collected while Plaid was disabled: the
-  // durable PLAID_DDT process marker is all that remains.
+  // durable PLAID_DDT process marker is all that remains. Put it on the last
+  // of several workspaces so the scan is exercised, not just workspace 0.
   delete win._plaidDdt;
-  const ws = { list_windows: () => [win] };
-  const wm = { get_n_workspaces: () => 1, get_workspace_by_index: () => ws };
+  const workspaces = [
+    { list_windows: () => [fakeWin()] },
+    { list_windows: () => [] },
+    { list_windows: () => [fakeWin()] },
+    { list_windows: () => [win] },
+  ];
+  const wm = {
+    get_n_workspaces: () => workspaces.length,
+    get_workspace_by_index: (i) => workspaces[i],
+  };
   const core = makeSelf({ 'dropdown-terminal-command': 'ghostty' });
-  core.bgApp.isMarkerProcess = () => true;
+  core.bgApp.isMarkerProcess = (w) => w === win;
 
   withGlobal({ workspace_manager: wm, get_current_time: () => 0 }, () => {
     core.dropdown.adoptExistingDropdown();
