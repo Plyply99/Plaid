@@ -12,7 +12,7 @@ Releases older than v50.43 predate this changelog; see the git history and the
 
 ---
 
-## Unreleased
+## v51.33 — 2026-12-02
 
 - **The Background App stays plain.** It no longer picks up a rounded border,
   mask or blur before it is parked, so the desktop background keeps clean
