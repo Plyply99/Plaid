@@ -23,6 +23,9 @@ Releases older than v50.43 predate this changelog; see the git history and the
 - **Display-change popups only count real tiled windows.** The background app
   and unmanaged windows are no longer moved or counted, so the number and
   workspace match what actually left the display.
+- **A landing diagnostic no longer throws.** When a tiled window landed slightly
+  off its slot, the debug tree log tried to serialise live window references;
+  it now logs the saved split shape and the landing check continues.
 
 ## v51.32 — 2026-11-23
 

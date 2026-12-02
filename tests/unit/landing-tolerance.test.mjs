@@ -36,6 +36,22 @@ test('landing: a stable frame outside its slot still retries', () => {
   assert.equal(retried, 1);
 });
 
+test('landing: the tree diagnostic never serializes live windows', () => {
+  const { self, win, s } = landing({ width: 800, height: 800 });
+  const ws = {};
+  const cyclic = fakeWin({ id: 2 });
+  cyclic._plaidHomeWs = { _lastRemovedWindow: cyclic };
+  self._bspTrees.set(ws, leaf(cyclic));
+  win.get_workspace = () => ws;
+  self._settings.set_boolean('debug', true);
+  const logs = [];
+  self.debugLog = (...args) => logs.push(args.join(' '));
+
+  assert.doesNotThrow(() => self.placement.verifyAnimationLanding(s, 'tiled'));
+  assert.ok(logs.some(l => l.includes('diag: tree=l')), 'shape diagnostic emitted');
+  assert.ok(!logs.some(l => l.includes('"window"')), 'no live window serialized');
+});
+
 test('landing: a stable larger frame is accepted, records the minimum, and retiles once', () => {
   const { self, win, s } = landing({ width: 1200 });
   let retried = 0;

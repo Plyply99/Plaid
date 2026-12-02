@@ -488,13 +488,20 @@ export class Placement {
             if (!pure) {
                 this.core.debugLog(`anim: landing mismatch (${kind}) ${win.get_wm_class_instance() || '?'} id=${win.get_id()} minimized=${win.minimized} ` +
                     `frame=(${f.x},${f.y},${f.width},${f.height}) target=(${s.targetX},${s.targetY},${s.targetW},${s.targetH})`);
-                {
+                if (this.core._settings && this.core._settings.get_boolean('debug')) {
                     const mws = win.get_workspace();
                     if (mws) {
                         const tree = this.core.bsp.bspGetTree(mws);
-                        const min = this.core.bsp.getWindowMinSize(win);
-                        if (tree)
-                            this.core.debugLog(`diag: tree=${JSON.stringify(tree)} min=${min.w}x${min.h}`);
+                        // Never JSON.stringify the live tree: leaves hold
+                        // window objects with cyclic workspace/back
+                        // references, and one cycle aborted the rest of this
+                        // landing check. The saved shape carries the same
+                        // structure and ratios without touching live objects.
+                        if (tree) {
+                            const min = this.core.bsp.getWindowMinSize(win);
+                            this.core.debugLog(`diag: tree=${this.core.bsp.dwindleShapeToString(tree)} ` +
+                                `min=${min.w}x${min.h}`);
+                        }
                     }
                 }
                 const prev = this.core._mismatchFrames.get(win);
