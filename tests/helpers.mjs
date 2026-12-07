@@ -16,6 +16,7 @@ export function oneMonitor(extra = {}) {
     get_monitor_index_for_rect: () => 0,
     get_n_monitors: () => 1,
     get_monitor_scale: () => 1,
+    list_all_windows: () => [],
     focus_window: null,
     ...extra,
   };
@@ -317,6 +318,8 @@ export function fakeWin(opts = {}) {
     stick() {},
     unstick() {},
     is_on_all_workspaces: () => opts.sticky ?? false,
+    is_override_redirect: () => opts.overrideRedirect ?? false,
+    located_on_workspace: (ws) => opts.workspace === ws,
   };
 }
 

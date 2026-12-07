@@ -36,20 +36,51 @@ test('landing: a stable frame outside its slot still retries', () => {
   assert.equal(retried, 1);
 });
 
-test('landing: the tree diagnostic never serializes live windows', () => {
-  const { self, win, s } = landing({ width: 800, height: 800 });
+function diagnosticRun(debug) {
+  const { self, win, s } = landing({ x: 900 });
   const ws = {};
   const cyclic = fakeWin({ id: 2 });
   cyclic._plaidHomeWs = { _lastRemovedWindow: cyclic };
   self._bspTrees.set(ws, leaf(cyclic));
   win.get_workspace = () => ws;
-  self._settings.set_boolean('debug', true);
+  self._settings.set_boolean('debug', debug);
+  const reads = [];
+  self.bsp.bspGetTree = (w) => {
+    reads.push('tree');
+    return self._bspTrees.get(w) ?? null;
+  };
+  self.bsp.getWindowMinSize = () => {
+    reads.push('min');
+    return { w: 0, h: 0 };
+  };
+  const shape = self.bsp.dwindleShapeToString.bind(self.bsp);
+  self.bsp.dwindleShapeToString = (tree) => {
+    reads.push('shape');
+    return shape(tree);
+  };
   const logs = [];
   self.debugLog = (...args) => logs.push(args.join(' '));
+  let retried = 0;
+  self.placement.retryLanding = () => retried++;
+  const accepted = self.placement.verifyAnimationLanding(s, 'tiled');
+  return { logs, reads, retried, accepted };
+}
 
-  assert.doesNotThrow(() => self.placement.verifyAnimationLanding(s, 'tiled'));
-  assert.ok(logs.some(l => l.includes('diag: tree=l')), 'shape diagnostic emitted');
+test('landing diagnostic: debug on logs the saved shape and continues the check', () => {
+  const { logs, reads, retried, accepted } = diagnosticRun(true);
+  assert.deepEqual(reads, ['tree', 'min', 'shape']);
+  assert.ok(logs.some(l => l.includes('diag: tree=l')), logs.join('\n'));
   assert.ok(!logs.some(l => l.includes('"window"')), 'no live window serialized');
+  assert.equal(retried, 1, 'the landing check goes on');
+  assert.equal(accepted, false);
+});
+
+test('landing diagnostic: debug off reads nothing for it and continues the check', () => {
+  const { logs, reads, retried, accepted } = diagnosticRun(false);
+  assert.deepEqual(reads, []);
+  assert.ok(!logs.some(l => l.includes('diag:')), 'no diagnostic log');
+  assert.equal(retried, 1, 'the landing check goes on');
+  assert.equal(accepted, false);
 });
 
 test('landing: a stable larger frame is accepted, records the minimum, and retiles once', () => {

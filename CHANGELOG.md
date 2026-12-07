@@ -12,6 +12,13 @@ Releases older than v50.43 predate this changelog; see the git history and the
 
 ---
 
+## Unreleased
+
+- **Plaid no longer moves focus away from a window while it has a menu open.**
+  Hover focus, workspace-switch focus restore and Background App focus restore
+  wait until the menu closes, so menus stay open and fragile Wayland clients
+  avoid popup-parent disconnects.
+
 ## v51.33 — 2026-12-02
 
 - **The Background App stays plain.** It no longer picks up a rounded border,
