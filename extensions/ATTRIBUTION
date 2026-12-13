@@ -10,10 +10,11 @@ Third-party components
 
 * Window blur kernel
   The window-blur effect reimplements the separable Gaussian blur used by
-  GNOME Shell / Mutter (the GLSL in mutter's clutter-blur.c / ClutterBlurNode,
-  distributed under the GNU Lesser General Public License v2.1-or-later).
-  The shader math is reproduced for behavioral compatibility with the shell's
-  native blur.
+  GNOME Shell / Mutter (the GLSL in mutter's clutter-blur.c / ClutterBlurNode).
+  Mutter's clutter-blur.c is Copyright (C) 2020 Endless OS Foundation, LLC and
+  is distributed under the GNU Lesser General Public License, version 2.0 or
+  later (LGPL-2.0-or-later). The shader math is reproduced for behavioral
+  compatibility with the shell's native blur.
 
 * Ecosystem
   Plaid builds on the GNOME Shell and GNOME Shell extensions ecosystem. Thanks
