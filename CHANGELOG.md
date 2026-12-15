@@ -12,6 +12,13 @@ Releases older than v50.43 predate this changelog; see the git history and the
 
 ---
 
+## v51.35 — 2026-12-15
+
+- **Setting a shortcut now works like GNOME Settings.** Click a shortcut row
+  and press the keys you want; Backspace clears, Escape cancels, and Done
+  confirms. Conflicts name GNOME's own shortcut labels (for example “View split
+  on left”), and a text fallback still covers shortcuts GNOME has already grabbed.
+
 ## v51.34 — 2026-12-15
 
 - **Plaid no longer moves focus away from a window while it has a menu open.**

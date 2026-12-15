@@ -6,8 +6,8 @@
         "50",
         "51"
     ],
-    "version": 5134,
-    "version-name": "v51.34",
+    "version": 5135,
+    "version-name": "v51.35",
     "url": "https://github.com/Plyply99/Plaid",
     "settings-schema": "org.gnome.shell.extensions.plaid"
 }
