@@ -5,7 +5,7 @@ import { scanKeybindConflicts, describeConflict, resolveConflictFeedback, clearC
 
 // A fake Gio with exactly what the scanner touches: Settings (constructed with
 // a schema id, optionally a path), list_schemas, and the value accessors.
-function fakeGio({ schemas = {}, customPaths = [], customBindings = {} } = {}) {
+function fakeGio({ schemas = {}, summaries = {}, customPaths = [], customBindings = {} } = {}) {
     class FakeSettings {
         constructor({ schema_id, path = null }) {
             this.schema_id = schema_id;
@@ -14,7 +14,13 @@ function fakeGio({ schemas = {}, customPaths = [], customBindings = {} } = {}) {
         get settings_schema() {
             if (this.schema_id.endsWith('.custom-keybinding'))
                 return { list_keys: () => ['binding', 'name', 'command'] };
-            return { list_keys: () => Object.keys(schemas[this.schema_id] || {}) };
+            const keys = Object.keys(schemas[this.schema_id] || {});
+            return {
+                list_keys: () => keys,
+                get_key: (name) => ({
+                    get_summary: () => (summaries[this.schema_id] || {})[name] || '',
+                }),
+            };
         }
         get_value(key) {
             const v = (schemas[this.schema_id] || {})[key];
@@ -96,8 +102,22 @@ test('describeConflict: labels each source', () => {
     assert.equal(describeConflict({ path: null, schemaId: 'org.gnome.desktop.wm.keybindings', keyName: 'minimize' }), 'GNOME (Hide window)');
     assert.equal(describeConflict({ path: null, schemaId: 'org.gnome.desktop.wm.keybindings', keyName: 'switch-input-source-backward' }), 'GNOME (Switch input source backward)');
     assert.equal(describeConflict({ path: null, schemaId: 'org.gnome.desktop.wm.keybindings', keyName: 'switch-group-backward' }), 'GNOME (Switch windows of an application backward)');
+    assert.equal(describeConflict({ path: null, schemaId: 'org.gnome.desktop.wm.keybindings', keyName: 'minimize', label: 'Minimize window' }), 'GNOME (Hide window)');
+    assert.equal(describeConflict({ path: null, schemaId: 'org.gnome.mutter.keybindings', keyName: 'toggle-tiled-left', label: 'View split on left' }), 'GNOME (View split on left)');
     assert.equal(describeConflict({ path: '/x/0/', schemaId: 'c', keyName: 'binding', label: '' }), 'GNOME — a custom shortcut');
     assert.equal(describeConflict({ path: null, schemaId: 'org.example.ext', keyName: 'do-thing' }), 'org.example.ext (do-thing)');
+});
+
+test('scan: uses the GNOME schema summary as the conflict label', () => {
+    const Gio = fakeGio({
+        schemas: { 'org.gnome.mutter.keybindings': { 'toggle-tiled-left': ['<Super>Left'] } },
+        summaries: { 'org.gnome.mutter.keybindings': { 'toggle-tiled-left': 'View split on left' } },
+    });
+    const got = scanKeybindConflicts(Gio, 'plaid', combosOf([['<Super>Left', 'move-focus-left']]));
+    assert.equal(got.length, 1);
+    assert.equal(got[0].keyName, 'toggle-tiled-left');
+    assert.equal(got[0].label, 'View split on left');
+    assert.equal(describeConflict(got[0]), 'GNOME (View split on left)');
 });
 
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
 import Gdk from 'gi://Gdk';
@@ -35,6 +36,29 @@ function conflictsForCombo(settings, key, combo) {
     return findConflicts(otherBindingsCache, combos);
 }
 
+// Mirrors gnome-control-center's normalize_keyval_and_mask(): match how GNOME
+// Shell resolves shortcuts (explicit Shift, num-row digits, ISO_Left_Tab,
+// Alt+SysRq) and ignore CapsLock.
+function normalizeKeyvalAndMask(keycode, mask, group) {
+    const display = Gdk.Display.get_default();
+    const explicit = Gtk.accelerator_get_default_mod_mask() | Gdk.ModifierType.SHIFT_MASK;
+    const used = mask & explicit;
+    let keyval = keycode;
+    if (display) {
+        const [, base] = display.translate_key(keycode, mask & ~explicit, group);
+        const [, shifted] = display.translate_key(
+            keycode, Gdk.ModifierType.SHIFT_MASK | (mask & ~explicit), group);
+        keyval = base;
+        if (shifted >= Gdk.KEY_0 && shifted <= Gdk.KEY_9)
+            keyval = shifted;
+    }
+    if (keyval === Gdk.KEY_ISO_Left_Tab)
+        keyval = Gdk.KEY_Tab;
+    if (keyval === Gdk.KEY_Sys_Req && (used & Gdk.ModifierType.ALT_MASK) !== 0)
+        keyval = Gdk.KEY_Print;
+    return { keyval, mask: used & ~Gdk.ModifierType.LOCK_MASK };
+}
+
 // Which this.<prop> array holds the rendered rows for each strv-backed list.
 const STRV_LIST_ROWS_PROP = {
     'float-windows': '_floatClassRows',
@@ -46,6 +70,10 @@ export default class TilingWMPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
         this._watchKeybindingSchemas();
+        window.connect('close-request', () => {
+            if (this._activeShortcutCleanup) this._activeShortcutCleanup();
+            return false;
+        });
 
         const display = Gdk.Display.get_default();
         if (display) {
@@ -760,10 +788,12 @@ export default class TilingWMPreferences extends ExtensionPreferences {
         row.add_suffix(warn);
 
         const current = settings.get_strv(key);
-        const label = new Gtk.Label({
-            label: current.length > 0 ? current[0] : _('Disabled'),
-            css_classes: ['dim-label', 'monospace'],
+        const label = new Adw.ShortcutLabel({
+            accelerator: current.length > 0 ? normalizeTypedAccel(current[0]) : '',
+            disabled_text: _('Disabled'),
+            halign: Gtk.Align.CENTER,
         });
+        label.set_tooltip_text(current.length > 0 ? current[0] : null);
         row.add_suffix(label);
 
         row.connect('activated', () => {
@@ -774,19 +804,28 @@ export default class TilingWMPreferences extends ExtensionPreferences {
     }
 
     _captureShortcut(row, settings, key, label, onChange) {
-        const dialog = new Adw.Window({
-            modal: true,
-            transient_for: row.get_root(),
-            title: _('Set Shortcut'),
-            // Width fixed, height left to the content's natural size — a hard
-            // default_height clipped the hint (StatusPage's content is taller
-            // than it looks, and that varies with font/scale).
-            default_width: 440,
-        });
+        const root = row.get_root();
 
-        // Compact layout rather than Adw.StatusPage: StatusPage's icon is
-        // deliberately large, which pushed the hint below the fold.
-        const box = new Gtk.Box({
+        const dialog = new Adw.Dialog();
+        dialog.set_title(_('Set Shortcut'));
+        dialog.set_content_width(460);
+        dialog.set_follows_content_size(true);
+
+        const header = new Adw.HeaderBar();
+        const cancelButton = new Gtk.Button({
+            label: _('Cancel'),
+            use_underline: true,
+        });
+        const doneButton = new Gtk.Button({
+            label: _('Done'),
+            use_underline: true,
+            css_classes: ['suggested-action'],
+            sensitive: false,
+        });
+        header.pack_start(cancelButton);
+        header.pack_end(doneButton);
+
+        const content = new Gtk.Box({
             orientation: Gtk.Orientation.VERTICAL,
             spacing: 12,
             margin_top: 24,
@@ -794,33 +833,50 @@ export default class TilingWMPreferences extends ExtensionPreferences {
             margin_start: 24,
             margin_end: 24,
             valign: Gtk.Align.CENTER,
+            vexpand: true,
         });
-        box.append(new Gtk.Image({ icon_name: 'input-keyboard-symbolic', pixel_size: 48 }));
-        box.append(new Gtk.Label({
-            label: _('Type a new shortcut'),
-            css_classes: ['title-3'],
-        }));
-        box.append(new Gtk.Label({
-            label: _('Type a shortcut, e.g. <Super><Alt>h. Clear removes it; Escape cancels.'),
+
+        const titleText = row.get_title();
+        content.append(new Gtk.Label({
+            label: _('Enter new keyboard shortcut for <b>“%s”</b>')
+                .replace('%s', () => GLib.markup_escape_text(titleText, -1)),
+            use_markup: true,
             wrap: true,
             justify: Gtk.Justification.CENTER,
-            css_classes: ['dim-label'],
+            max_width_chars: 34,
         }));
 
-        const applyAccel = (accel) => {
-            if (!accel) return;
-            settings.set_strv(key, [accel]);
-            label.label = accel;
-            if (onChange) onChange();
-            dialog.close();
-        };
+        const promptLabel = new Gtk.Label({
+            label: _('Press a key combination…'),
+            css_classes: ['title-3'],
+            wrap: true,
+            justify: Gtk.Justification.CENTER,
+        });
+        content.append(promptLabel);
 
-        const clearShortcut = () => {
-            settings.set_strv(key, []);
-            label.label = _('Disabled');
-            if (onChange) onChange();
-            dialog.close();
-        };
+        const hintLabel = new Gtk.Label({
+            label: _('Backspace clears the shortcut · Escape cancels') + '\n' +
+                _('If a shortcut is already used by GNOME, it won’t be captured here — use “Type a shortcut instead” to assign it.'),
+            css_classes: ['dim-label'],
+            wrap: true,
+            justify: Gtk.Justification.CENTER,
+        });
+        content.append(hintLabel);
+
+        const shortcutLabel = new Adw.ShortcutLabel({
+            accelerator: '',
+            disabled_text: _('Disabled'),
+            halign: Gtk.Align.CENTER,
+            visible: false,
+        });
+        content.append(shortcutLabel);
+
+        const disabledLabel = new Gtk.Label({
+            label: _('Shortcut Disabled'),
+            css_classes: ['title-2'],
+            visible: false,
+        });
+        content.append(disabledLabel);
 
         const warning = new Gtk.Label({
             wrap: true,
@@ -828,64 +884,61 @@ export default class TilingWMPreferences extends ExtensionPreferences {
             css_classes: ['error'],
             visible: false,
         });
+        const disableButton = new Gtk.Button({
+            label: _('Disable conflicting shortcut & use it'),
+            visible: false,
+            halign: Gtk.Align.CENTER,
+        });
+        content.append(warning);
+        content.append(disableButton);
+
         const entry = new Gtk.Entry({
             placeholder_text: '<Super>Up',
             hexpand: true,
         });
-        const applyButton = new Gtk.Button({
-            label: _('Apply'),
-        });
-        const parseTyped = () => {
-            const text = normalizeTypedAccel(entry.get_text().trim());
-            if (!text) return null;
-            const [ok, keyval, mask] = Gtk.accelerator_parse(text);
-            if (!ok || !Gtk.accelerator_valid(keyval, mask)) return null;
-            return Gtk.accelerator_name(keyval, mask) || null;
-        };
-        const applyTyped = () => {
-            const accel = parseTyped();
-            if (!accel) {
-                warning.label = _('Not a valid shortcut');
-                warning.visible = true;
-                return;
-            }
-            applyAccel(accel);
-        };
-        let typedAccel = null;
-        let typedConflicts = [];
-        const disableButton = new Gtk.Button({
-            label: _('Disable conflicting shortcut & use it'),
+        const entryRow = new Gtk.Box({
+            orientation: Gtk.Orientation.HORIZONTAL,
+            spacing: 8,
             visible: false,
         });
-        disableButton.connect('clicked', () => {
-            if (!typedAccel || typedConflicts.length === 0) return;
-            for (const c of typedConflicts)
-                clearConflictBinding(Gio, c);
-            applyAccel(typedAccel);
+        entryRow.append(entry);
+        content.append(entryRow);
+
+        const fallbackButton = new Gtk.Button({
+            label: _('Type a shortcut instead'),
+            css_classes: ['flat'],
+            halign: Gtk.Align.CENTER,
         });
-        const refreshTypedWarning = () => {
+        content.append(fallbackButton);
+
+        const toolbar = new Adw.ToolbarView();
+        toolbar.add_top_bar(header);
+        toolbar.set_content(content);
+        dialog.set_child(toolbar);
+
+        let mode = 'capture';
+        let capturing = true;
+        let hasResult = false;
+        let candidate = null;
+        let candidateConflicts = [];
+        let invalid = false;
+        let closed = false;
+
+        const renderWarnings = () => {
             warning.visible = false;
             disableButton.visible = false;
-            typedAccel = null;
-            typedConflicts = [];
-            const text = entry.get_text().trim();
-            if (!text) return;
-            const accel = parseTyped();
-            if (!accel) {
+            if (invalid) {
                 warning.label = _('Not a valid shortcut');
                 warning.visible = true;
                 return;
             }
-            typedAccel = accel;
-            const conflicts = conflictsForCombo(settings, key, accel);
-            if (conflicts.length) {
-                typedConflicts = conflicts;
-                const allGnome = conflicts.every(c =>
+            if (candidateConflicts.length) {
+                const allGnome = candidateConflicts.every(c =>
                     String(c.schemaId || '').startsWith('org.gnome.'));
                 warning.label = (allGnome
                     ? _('Conflicts with %s. Disable the GNOME shortcut and use it?')
                     : _('Conflicts with %s. Disable conflicting shortcut and use it?'))
-                    .replace('%s', () => conflicts.map(describeConflict).join(', '));
+                    .replace('%s', () => candidateConflicts.map(describeConflict).join(', '));
                 disableButton.label = allGnome
                     ? _('Disable GNOME shortcut and use it')
                     : _('Disable conflicting shortcut and use it');
@@ -893,47 +946,180 @@ export default class TilingWMPreferences extends ExtensionPreferences {
                 disableButton.visible = true;
             }
         };
-        const clearButton = new Gtk.Button({
-            label: _('Clear'),
+
+        const refreshConflicts = () => {
+            candidateConflicts = (hasResult && candidate)
+                ? conflictsForCombo(settings, key, candidate)
+                : [];
+            renderWarnings();
+        };
+
+        const showCaptured = (accel) => {
+            candidate = accel;
+            hasResult = true;
+            invalid = false;
+            doneButton.sensitive = true;
+            promptLabel.visible = false;
+            hintLabel.visible = false;
+            shortcutLabel.set_accelerator(accel);
+            shortcutLabel.visible = true;
+            disabledLabel.visible = false;
+            refreshConflicts();
+        };
+
+        const showCleared = () => {
+            candidate = null;
+            hasResult = true;
+            invalid = false;
+            doneButton.sensitive = true;
+            promptLabel.visible = false;
+            hintLabel.visible = false;
+            shortcutLabel.visible = false;
+            disabledLabel.visible = true;
+            refreshConflicts();
+        };
+
+        const applyDone = () => {
+            if (!hasResult) return;
+            if (candidate) {
+                settings.set_strv(key, [candidate]);
+                label.set_accelerator(candidate);
+                label.set_tooltip_text(candidate);
+            } else {
+                settings.set_strv(key, []);
+                label.set_accelerator('');
+                label.set_tooltip_text(null);
+            }
+            if (onChange) onChange();
+            dialog.close();
+        };
+
+        const parseTyped = () => {
+            const text = normalizeTypedAccel(entry.get_text().trim());
+            if (!text) return { empty: true };
+            const [ok, keyval, mask] = Gtk.accelerator_parse(text);
+            if (!ok || !Gtk.accelerator_valid(keyval, mask))
+                return { invalid: true };
+            return { accel: Gtk.accelerator_name(keyval, mask) || null };
+        };
+
+        const applyTypedState = () => {
+            const parsed = parseTyped();
+            if (parsed.empty) {
+                candidate = null;
+                hasResult = false;
+                invalid = false;
+                doneButton.sensitive = false;
+                refreshConflicts();
+                return;
+            }
+            if (parsed.invalid) {
+                candidate = null;
+                hasResult = false;
+                invalid = true;
+                doneButton.sensitive = false;
+                refreshConflicts();
+                return;
+            }
+            candidate = parsed.accel;
+            hasResult = true;
+            invalid = false;
+            doneButton.sensitive = true;
+            refreshConflicts();
+        };
+
+        const switchToText = () => {
+            if (mode === 'text') return;
+            mode = 'text';
+            capturing = false;
+            promptLabel.visible = false;
+            hintLabel.visible = false;
+            shortcutLabel.visible = false;
+            disabledLabel.visible = false;
+            fallbackButton.visible = false;
+            entryRow.visible = true;
+            candidate = null;
+            hasResult = false;
+            invalid = false;
+            candidateConflicts = [];
+            doneButton.sensitive = false;
+            renderWarnings();
+            entry.grab_focus();
+        };
+
+        disableButton.connect('clicked', () => {
+            if (!candidate || candidateConflicts.length === 0) return;
+            for (const c of candidateConflicts)
+                clearConflictBinding(Gio, c);
+            applyDone();
         });
-        clearButton.connect('clicked', clearShortcut);
-        entry.connect('changed', refreshTypedWarning);
-        entry.connect('activate', applyTyped);
-        applyButton.connect('clicked', applyTyped);
-
-        this._activeShortcutWarningRefresh = refreshTypedWarning;
-
-        const entryRow = new Gtk.Box({
-            orientation: Gtk.Orientation.HORIZONTAL,
-            spacing: 8,
+        cancelButton.connect('clicked', () => dialog.close());
+        doneButton.connect('clicked', applyDone);
+        fallbackButton.connect('clicked', switchToText);
+        entry.connect('changed', () => {
+            if (mode === 'text') applyTypedState();
         });
-        entryRow.append(entry);
-        entryRow.append(clearButton);
-        entryRow.append(applyButton);
-        box.append(entryRow);
-        box.append(warning);
-        box.append(disableButton);
-        dialog.set_content(box);
+        entry.connect('activate', () => {
+            if (mode === 'text' && hasResult) applyDone();
+        });
 
-        // Escape only. No accelerator capture here: a window-level controller
-        // stole the entry's keystrokes (typing Shift+Up saved Shift+Up) and
-        // swallowed Backspace.
+        this._activeShortcutWarningRefresh = refreshConflicts;
+
+        // Native-style capture: a GTK key controller in this dialog reads the
+        // combo directly. Combos already grabbed by GNOME/Plaid are handled by
+        // the text fallback and conflict flow instead of inhibiting shortcuts.
         const controller = new Gtk.EventControllerKey();
-        controller.connect('key-pressed', (_c, keyval, _keycode, state) => {
+        controller.set_propagation_phase(Gtk.PropagationPhase.CAPTURE);
+        controller.connect('key-pressed', (ctrl, keyval, keycode, state) => {
+            if (closed) return false;
             const mask = state & Gtk.accelerator_get_default_mod_mask();
             if (keyval === Gdk.KEY_Escape && mask === 0) {
                 dialog.close();
                 return true;
             }
-            return false;
+            if (mode !== 'capture' || !capturing) return false;
+            const event = ctrl.get_current_event();
+            if (event && event.is_modifier()) return true;
+            if (keyval === Gdk.KEY_BackSpace && mask === 0) {
+                capturing = false;
+                showCleared();
+                return true;
+            }
+            const norm = normalizeKeyvalAndMask(keycode, state, ctrl.get_group());
+            if (!Gtk.accelerator_valid(norm.keyval, norm.mask)) {
+                invalid = true;
+                warning.label = _('Not a valid shortcut');
+                warning.visible = true;
+                disableButton.visible = false;
+                return true;
+            }
+            const accel = Gtk.accelerator_name(norm.keyval, norm.mask);
+            if (!accel) {
+                invalid = true;
+                warning.label = _('Not a valid shortcut');
+                warning.visible = true;
+                disableButton.visible = false;
+                return true;
+            }
+            capturing = false;
+            showCaptured(accel);
+            return true;
         });
         dialog.add_controller(controller);
-        dialog.connect('close-request', () => {
-            if (this._activeShortcutWarningRefresh === refreshTypedWarning)
+
+        const cleanup = () => {
+            if (!closed) dialog.close();
+        };
+        this._activeShortcutCleanup = cleanup;
+        dialog.connect('closed', () => {
+            closed = true;
+            if (this._activeShortcutWarningRefresh === refreshConflicts)
                 this._activeShortcutWarningRefresh = null;
-            return false;
+            if (this._activeShortcutCleanup === cleanup)
+                this._activeShortcutCleanup = null;
         });
-        dialog.present();
+
+        dialog.present(root);
     }
 
     _buildFloatPage(window, settings) {

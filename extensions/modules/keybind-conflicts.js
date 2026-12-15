@@ -42,7 +42,7 @@ export function describeConflict(c) {
     if (c.path)
         return `GNOME — ${c.label || 'a custom shortcut'}`;
     if (c.schemaId.startsWith('org.gnome.')) {
-        const label = GNOME_LABELS[c.keyName] || c.keyName.replace(/-/g, ' ');
+        const label = GNOME_LABELS[c.keyName] || c.label || c.keyName.replace(/-/g, ' ');
         return `GNOME (${label})`;
     }
     return `${c.schemaId} (${c.keyName})`;
@@ -55,14 +55,18 @@ export function collectOtherBindings(Gio, ownSchemaId) {
     for (const schemaId of GNOME_SCHEMAS) {
         if (schemaId === ownSchemaId) continue;
         const s = new Gio.Settings({ schema_id: schemaId });
-        for (const keyName of s.settings_schema.list_keys()) {
+        const settingsSchema = s.settings_schema;
+        for (const keyName of settingsSchema.list_keys()) {
             // This key holds custom-shortcut paths, not an accelerator.
             if (keyName === 'custom-keybindings') continue;
             const value = s.get_value(keyName);
             if (!value || value.get_type_string() !== 'as') continue;
+            const key = settingsSchema.get_key(keyName);
+            const summary = key ? key.get_summary() : '';
+            const label = summary || null;
             for (const combo of value.deep_unpack()) {
                 if (combo)
-                    out.push({ combo, schemaId, keyName, path: null, type: 'as', label: null });
+                    out.push({ combo, schemaId, keyName, path: null, type: 'as', label });
             }
         }
     }
