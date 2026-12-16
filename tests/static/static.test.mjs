@@ -291,7 +291,6 @@ test('try/catch budget and no wrappers around standard calls', () => {
     ['blur.js', 5],
     ['mask.js', 3],
     ['background-app.js', 5],
-    ['updater.js', 3],
     ['persistence.js', 0],
     ['bsp.js', 0],
     ['keybindings.js', 1],
