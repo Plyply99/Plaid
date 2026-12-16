@@ -180,6 +180,7 @@ for ideas, and the issue tracker for bugs.
 
 | Release | Downloads |
 |---|---|
+| [v51.36](https://github.com/Plyply99/Plaid/releases/tag/v51.36) | ![](https://img.shields.io/github/downloads/Plyply99/Plaid/v51.36/total?label=) |
 | [v51.35](https://github.com/Plyply99/Plaid/releases/tag/v51.35) | ![](https://img.shields.io/github/downloads/Plyply99/Plaid/v51.35/total?label=) |
 | [v51.34](https://github.com/Plyply99/Plaid/releases/tag/v51.34) | ![](https://img.shields.io/github/downloads/Plyply99/Plaid/v51.34/total?label=) |
 | [v51.33](https://github.com/Plyply99/Plaid/releases/tag/v51.33) | ![](https://img.shields.io/github/downloads/Plyply99/Plaid/v51.33/total?label=) |
@@ -189,5 +190,4 @@ for ideas, and the issue tracker for bugs.
 | [v51.27](https://github.com/Plyply99/Plaid/releases/tag/v51.27) | ![](https://img.shields.io/github/downloads/Plyply99/Plaid/v51.27/total?label=) |
 | [v51.23](https://github.com/Plyply99/Plaid/releases/tag/v51.23) | ![](https://img.shields.io/github/downloads/Plyply99/Plaid/v51.23/total?label=) |
 | [v51.22](https://github.com/Plyply99/Plaid/releases/tag/v51.22) | ![](https://img.shields.io/github/downloads/Plyply99/Plaid/v51.22/total?label=) |
-| [v51.21](https://github.com/Plyply99/Plaid/releases/tag/v51.21) | ![](https://img.shields.io/github/downloads/Plyply99/Plaid/v51.21/total?label=) |
 | **Total** | ![](https://img.shields.io/github/downloads/Plyply99/Plaid/total?label=) |
