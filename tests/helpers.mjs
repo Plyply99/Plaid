@@ -98,7 +98,6 @@ function resetCoreState(core, settings) {
   core._workspaceLayoutsSaveId = 0;
   core._saveDirtySince = 0;
   core._stackSettleId = 0;
-  core._pickFocusId = null;
   core._conflictScanId = 0;
   core._keybindChangeIds = [];
   core._backgroundAppCloneWatchId = 0;

@@ -4,6 +4,8 @@
 // Methods live on this subsystem class.
 
 import Clutter from 'gi://Clutter';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { ModalDialog } from 'resource:///org/gnome/shell/ui/modalDialog.js';
@@ -16,6 +18,9 @@ import { PlaidSubsystem } from './subsystem.js';
 export class Actions extends PlaidSubsystem {
     constructor(core) {
         super(core);
+        this._pickOverlay = null;
+        this._pickGrab = null;
+        this._pickCaptureToken = null;
     }
 
     getActiveWindow() {
@@ -353,23 +358,117 @@ export class Actions extends PlaidSubsystem {
     }
 
     startPickMode() {
-        if (this.core._pickFocusId) {
-            global.display.disconnectObject(this.core._pickFocusId);
-            this.core._pickFocusId = null;
+        this._teardownPickMode();
+        if (!this.core._settings || this.core._shuttingDown) return;
+
+        const overlay = new St.Widget({ reactive: true, visible: true });
+        overlay.add_constraint(new Clutter.BindConstraint({
+            source: global.stage,
+            coordinate: Clutter.BindCoordinate.ALL,
+        }));
+        this._pickOverlay = overlay;
+        this._pickCaptureToken = this.connectObject(overlay, 'captured-event',
+            (_actor, event) => this._onPickEvent(event));
+        Main.layoutManager.modalDialogGroup.add_child(overlay);
+
+        const grab = Main.pushModal(overlay, { actionMode: Shell.ActionMode.SYSTEM_MODAL });
+        if (!grab) {
+            this._teardownPickMode();
+            return;
         }
-        this.core._pickFocusId = this.connectObject(global.display, 'notify::focus-window', () => {
-            const win = global.display.focus_window;
-            if (!win) return;
-            if (this.core._pickFocusId) {
-                global.display.disconnectObject(this.core._pickFocusId);
-                this.core._pickFocusId = null;
+        this._pickGrab = grab;
+        this.core.debugLog('pick mode: waiting for a window click');
+    }
+
+    _onPickEvent(event) {
+        if (event.type() === Clutter.EventType.KEY_PRESS) {
+            if (event.get_key_symbol() === Clutter.KEY_Escape) {
+                this.cancelPickMode();
+                return Clutter.EVENT_STOP;
             }
-            const cls = this.core.winClassCandidates(win)[0] || '';
-            const title = win.get_title() || '';
-            this.core._settings.set_string('pick-mode-class', cls);
-            this.core._settings.set_string('pick-mode-title', title);
+            return Clutter.EVENT_PROPAGATE;
+        }
+        if (event.type() !== Clutter.EventType.BUTTON_PRESS)
+            return Clutter.EVENT_PROPAGATE;
+        if (event.get_button() !== 1)
+            return Clutter.EVENT_STOP;
+        const [x, y] = event.get_coords();
+        const win = this.pickWindowAt(x, y);
+        if (win)
+            this.finishPickMode(win);
+        else
+            this.cancelPickMode();
+        return Clutter.EVENT_STOP;
+    }
+
+    pickWindowAt(px, py) {
+        const wm = global.workspace_manager;
+        if (!wm) return null;
+        const activeWs = wm.get_active_workspace();
+        if (!activeWs) return null;
+        const fixedConns = new Set();
+        for (const mon of this.core.monitors.tiledMonitors()) {
+            if (this.core.monitors.fixedModeFor(mon))
+                fixedConns.add(this.core.monitors.connectorOrFallback(mon));
+        }
+        const seen = new Set();
+        const under = [];
+        for (let i = 0; i < wm.get_n_workspaces(); i++) {
+            const ws = wm.get_workspace_by_index(i);
+            if (!ws || ws === this.core._backgroundAppParkingWs) continue;
+            for (const win of ws.list_windows()) {
+                if (!win || seen.has(win)) continue;
+                if (ws !== activeWs &&
+                    !fixedConns.has(this.core.monitors.windowMonitor(win)))
+                    continue;
+                seen.add(win);
+                if (win.minimized || win === this.core._backgroundAppWin) continue;
+                if (this.core.windows.isDesktopWindow(win)) continue;
+                const type = win.get_window_type();
+                if (type === Meta.WindowType.DESKTOP || type === Meta.WindowType.DOCK)
+                    continue;
+                const r = win.get_frame_rect();
+                if (px >= r.x && px < r.x + r.width && py >= r.y && py < r.y + r.height)
+                    under.push(win);
+            }
+        }
+        if (under.length === 0) return null;
+        const stacked = global.display.sort_windows_by_stacking(under);
+        return stacked[stacked.length - 1];
+    }
+
+    finishPickMode(win) {
+        const cls = this.core.winClassCandidates(win)[0] || '';
+        const title = win.get_title() || '';
+        this._teardownPickMode();
+        if (!this.core._settings) return;
+        this.core._settings.set_string('pick-mode-class', cls);
+        this.core._settings.set_string('pick-mode-title', title);
+        this.core._settings.set_boolean('pick-mode', false);
+        this.core.debugLog(`pick mode: picked ${cls || '?'} title=${title || '?'}`);
+    }
+
+    cancelPickMode(updateSetting = true) {
+        this._teardownPickMode();
+        if (updateSetting && this.core._settings && this.core._settings.get_boolean('pick-mode'))
             this.core._settings.set_boolean('pick-mode', false);
-        });
+        this.core.debugLog('pick mode: cancelled');
+    }
+
+    _teardownPickMode() {
+        if (this._pickCaptureToken) {
+            this.disconnectToken(this._pickCaptureToken);
+            this._pickCaptureToken = null;
+        }
+        if (this._pickGrab) {
+            const grab = this._pickGrab;
+            this._pickGrab = null;
+            Main.popModal(grab);
+        }
+        if (this._pickOverlay) {
+            this._pickOverlay.destroy();
+            this._pickOverlay = null;
+        }
     }
 
     floatListMatches(win) {
@@ -547,10 +646,7 @@ export class Actions extends PlaidSubsystem {
 
     destroy() {
         this.destroyFloatPickDialog();
-        if (this.core._pickFocusId) {
-            global.display.disconnectObject(this.core._pickFocusId);
-            this.core._pickFocusId = null;
-        }
+        this._teardownPickMode();
         super.destroy();
     }
 }

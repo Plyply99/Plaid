@@ -360,9 +360,10 @@ export class Signals extends PlaidSubsystem {
             this.core.borders.updateBorders();
         });
         this.connectObject(this.core._settings, 'changed::pick-mode', () => {
-            if (this.core._settings.get_boolean('pick-mode')) {
+            if (this.core._settings.get_boolean('pick-mode'))
                 this.core.actions.startPickMode();
-            }
+            else
+                this.core.actions.cancelPickMode(false);
         });
         this.core.grab.connectGrabSignals();
 

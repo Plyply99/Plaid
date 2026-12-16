@@ -150,7 +150,6 @@ export class PlaidCore {
         this._workspaceLayoutsSaveId = 0;
         this._saveDirtySince = 0;
         this._stackSettleId = 0;
-        this._pickFocusId = null;
         this._conflictScanId = 0;
         this._keybindChangeIds = [];
         this._backgroundAppCloneWatchId = 0;
