@@ -267,13 +267,6 @@ export class PlaidCore {
         this._grabFromMon = -1;
         this._grabDropped = false;
 
-        const ctx = global.backend.get_context();
-        if (!ctx.get_wayland_compositor()) {
-            this.workspaces.notifyCritical('Plaid', 'Plaid requires Wayland — the extension is disabled on X11.');
-            console.error('[plaid] disabled: Wayland-only (X11 session detected)');
-            return;
-        }
-
         Main.sessionMode.connectObject('updated', (sm) => {
             if (sm.currentMode === 'lock' || sm.currentMode === 'unlock-dialog')
                 sessionState.lockCycle = true;
@@ -477,6 +470,7 @@ export class PlaidCore {
             // restorable shell state here can block the main loop past
             // systemd's stop timeout, which is the old logout hang. Only
             // sources and signal handlers need to go before the process dies.
+            this.placement.clearAnimationTimeout();
             this.signals.destroy();
             this.procInfo.destroy();
             this.updater.destroy();
