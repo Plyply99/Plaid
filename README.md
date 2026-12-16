@@ -10,6 +10,10 @@
   </a>
 </p>
 
+<p align="center">
+  <strong>Plaid is now available on <a href="https://extensions.gnome.org/extension/11465/plaid/">extensions.gnome.org</a>!</strong>
+</p>
+
 Plaid is a tiling window manager for GNOME Shell. Tiling, borders, true rounded corners, window blur and plenty more.
 
 Full docs live on the [wiki](https://github.com/Plyply99/Plaid/wiki).
