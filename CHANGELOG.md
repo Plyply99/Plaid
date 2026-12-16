@@ -12,6 +12,12 @@ Releases older than v50.43 predate this changelog; see the git history and the
 
 ---
 
+## v51.36 — 2026-12-16
+
+- **Pick Window to Float now picks the window you click.** With Focus on Hover
+  enabled, hovering no longer selects a window; click one to pick it, or press
+  Escape / click empty desktop to cancel.
+
 ## v51.35 — 2026-12-15
 
 - **Setting a shortcut now works like GNOME Settings.** Click a shortcut row

@@ -2,7 +2,6 @@
 // warning. Methods live on this subsystem class.
 
 import Clutter from 'gi://Clutter';
-import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -10,31 +9,6 @@ import { WorkspaceSwitcherPopup } from 'resource:///org/gnome/shell/ui/workspace
 
 import { LAYOUT_NAMES } from './helpers.js';
 import { PlaidSubsystem } from './subsystem.js';
-
-
-
-
-
-// --- Workspace Switcher Popup ---
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-// --- Notifications ---
-
 
 export class Workspaces extends PlaidSubsystem {
     constructor(core) {
@@ -249,19 +223,6 @@ export class Workspaces extends PlaidSubsystem {
             duration: 150,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
         });
-    }
-
-    notifyCritical(title, body) {
-        const conn = Gio.DBus.session;
-        const variant = new GLib.Variant('(susssasa{sv}i)', [
-            'org.gnome.Shell.Extensions.Plaid', 0, '',
-            title, body, [],
-            { urgency: new GLib.Variant('y', 2) }, -1,
-        ]);
-        conn.call(
-            'org.freedesktop.Notifications', '/org/freedesktop/Notifications',
-            'org.freedesktop.Notifications', 'Notify',
-            variant, null, Gio.DBusCallFlags.NONE, -1, null, null);
     }
 
     destroy() {

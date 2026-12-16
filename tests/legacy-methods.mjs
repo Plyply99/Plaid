@@ -152,7 +152,6 @@ export const LEGACY_METHODS = {
     _moveFocus: ['actions', 'moveFocus'],
     _moveTiledExcept: ['grab', 'moveTiledExcept'],
     _moveWindow: ['windows', 'moveWindow'],
-    _notifyCritical: ['workspaces', 'notifyCritical'],
     _onAcceleratorActivated: ['keybindings', 'onAcceleratorActivated'],
     _onBackgroundAppProcExit: ['bgApp', 'onBackgroundAppProcExit'],
     _onShellShutdown: ['signals', 'onShellShutdown'],

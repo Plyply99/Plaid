@@ -5,54 +5,11 @@
 
 import Meta from 'gi://Meta';
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 function _leafCount(node) {
     if (!node || node.type === 'empty') return 0;
     if (node.type === 'leaf') return 1;
     return _leafCount(node.first) + _leafCount(node.second);
 }
-
 
 export class Bsp {
     constructor(core) {

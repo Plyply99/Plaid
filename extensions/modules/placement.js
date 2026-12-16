@@ -21,11 +21,15 @@ export class Placement {
         return 0.1 * Math.max(0.1, stSettings.slow_down_factor);
     }
 
-    cancelAnimation() {
+    clearAnimationTimeout() {
         if (this.core._animTickId) {
             GLib.source_remove(this.core._animTickId);
             this.core._animTickId = 0;
         }
+    }
+
+    cancelAnimation() {
+        this.clearAnimationTimeout();
         if (this.core._newWindowSet) {
             for (const win of this.core._newWindowSet) {
                 // A window can be disposed mid-animation; cleanup must continue.
@@ -1133,6 +1137,7 @@ export class Placement {
     }
 
     destroy() {
+        this.clearAnimationTimeout();
         this.cancelAnimation();
         this.core._animating = false;
         if (this.core._windowWorkspaces) {
