@@ -117,7 +117,7 @@ Full docs live on the [wiki](https://github.com/Plyply99/Plaid/wiki).
   their exact original geometry on toggle.
 
 
-- **PSL Plaid Scratch Layer**: stash any window (it minimizes away) and toggle it back
+- **PSL Plaid Scratch Pad**: stash any window (it minimizes away) and toggle it back
   instantly. Scratched windows have an additional yellow border.
 
 
