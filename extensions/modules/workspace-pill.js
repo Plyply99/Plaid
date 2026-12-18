@@ -85,10 +85,19 @@ export class WorkspacePill extends PlaidSubsystem {
         const wm = global.workspace_manager;
         const n = wm.n_workspaces;
         const active = wm.get_active_workspace_index();
+        const activeWs = wm.get_workspace_by_index(active);
+        const workspaceHasWindows = !!activeWs &&
+            this.core.windows.getWindowsForWorkspace(activeWs).length > 0;
         const parkingIdx = this.core._backgroundAppParkingWs ?
             this.core.geometry.wsIndex(this.core._backgroundAppParkingWs) : -1;
         const focused = global.display.focus_window;
-        const showFocus =
+        let pointerOnFocusedMonitor = false;
+        if (!workspaceHasWindows && focused) {
+            const [px, py] = global.get_pointer();
+            pointerOnFocusedMonitor =
+                this.core.monitors.monitorAt(px, py) === focused.get_monitor();
+        }
+        const showFocus = (workspaceHasWindows || pointerOnFocusedMonitor) &&
             focused && !focused.skip_taskbar && focused !== this.core._backgroundAppWin;
 
         if (this.core._workspacePillFocusedWin) {

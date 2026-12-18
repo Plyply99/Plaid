@@ -21,7 +21,7 @@ class Box {
 }
 
 function setup({ n = 3, parkingAt = -1 } = {}) {
-  const old = { Label: St.Label, Tracker: Shell.WindowTracker, Align: Clutter.ActorAlign, wm: global.workspace_manager, display: global.display };
+  const old = { Label: St.Label, Tracker: Shell.WindowTracker, Align: Clutter.ActorAlign, wm: global.workspace_manager, display: global.display, pointer: globalThis.global.get_pointer };
   let made = 0;
   St.Label = class extends Box { constructor(p) { super(); this.text = p.text; made++; } };
   Shell.WindowTracker = { get_default: () => ({ get_window_app: w => ({ get_icon: () => `icon-${w.get_title()}` }) }) };
@@ -40,11 +40,25 @@ function setup({ n = 3, parkingAt = -1 } = {}) {
     parkingAt >= 0 ? { _backgroundAppParkingWs: workspaces[parkingAt] } : {});
   const numbers = new Box(), icon = new Box(), title = new Box();
   Object.assign(self, { _workspacePill: new Box(), _workspacePillNumbers: numbers, _workspacePillIcon: icon, _workspacePillTitle: title });
+  const occupied = new Map();
+  self.windows.getWindowsForWorkspace = (ws) => occupied.get(ws) ?? [{}];
+  let pointerMonitor = 0;
+  self.monitors.monitorAt = () => pointerMonitor;
+  globalThis.global.get_pointer = () => [0, 0];
   const restore = () => {
     St.Label = old.Label; Shell.WindowTracker = old.Tracker;
     global.workspace_manager = old.wm; global.display = old.display;
+    if (old.pointer === undefined) delete globalThis.global.get_pointer;
+    else globalThis.global.get_pointer = old.pointer;
   };
-  return { self, numbers, icon, title, display, made: () => made, setActive: a => { active = a; }, restore };
+  return {
+    self, numbers, icon, title, display, made: () => made,
+    setActive: a => { active = a; },
+    setEmpty: a => { occupied.set(workspaces[a], []); },
+    setOccupied: a => { occupied.delete(workspaces[a]); },
+    setPointerMonitor: m => { pointerMonitor = m; },
+    restore,
+  };
 }
 
 const win = t => Object.assign(fakeWin({ title: t }), { skip_taskbar: false });
@@ -86,6 +100,40 @@ test('workspace pill: a focus change in the same workspace keeps the numbers row
     s.self.workspacePill.updateWorkspacePill();
     assert.equal(s.made(), 9);
     assert.equal(s.numbers.get_children()[1], s.icon);
+  } finally {
+    s.restore();
+  }
+});
+
+test('workspace pill: an empty workspace hides secondary focus until the pointer moves there', () => {
+  const s = setup({ n: 4 });
+  try {
+    const ghostty = Object.assign(win('ghostty'), { get_monitor: () => 1 });
+    s.display.focus_window = ghostty;
+    s.setActive(3);
+    s.setEmpty(3);
+    s.setPointerMonitor(0);
+    s.self.workspacePill.updateWorkspacePill();
+    assert.equal(s.title.text, '');
+    assert.equal(s.title.visible, false);
+    assert.ok(!s.numbers.get_children().includes(s.icon), 'no icon on an empty workspace');
+
+    s.setPointerMonitor(1);
+    s.self.workspacePill.updateWorkspacePill();
+    assert.equal(s.title.text, 'ghostty');
+    assert.equal(s.title.visible, true);
+    assert.ok(s.numbers.get_children().includes(s.icon), 'icon returns on the focused monitor');
+
+    s.setPointerMonitor(0);
+    s.self.workspacePill.updateWorkspacePill();
+    assert.equal(s.title.text, '');
+    assert.equal(s.title.visible, false);
+    assert.ok(!s.numbers.get_children().includes(s.icon));
+
+    s.setOccupied(3);
+    s.self.workspacePill.updateWorkspacePill();
+    assert.equal(s.title.text, 'ghostty');
+    assert.ok(s.numbers.get_children().includes(s.icon), 'icon returns when the workspace is occupied');
   } finally {
     s.restore();
   }
