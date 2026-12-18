@@ -811,6 +811,185 @@ test('Monitors: disjoint source workspaces evacuate to separate unused workspace
 });
 
 
+test('Monitors: evacuation preserves source layout, ratios and window order', () => {
+  const makeWs = (windows = []) => ({ windows, list_windows() { return this.windows; } });
+  const ws1 = makeWs([]);
+  const ws2 = makeWs([]);
+  const ws3 = makeWs([]);
+  const list = [ws1, ws2, ws3];
+  const wm = {
+    get_n_workspaces: () => list.length,
+    get_workspace_by_index: (i) => list[i] ?? null,
+    get_active_workspace: () => ws1,
+    append_new_workspace: () => {
+      const ws = makeWs([]);
+      list.push(ws);
+      return ws;
+    },
+    remove_workspace: (ws) => {
+      const i = list.indexOf(ws);
+      if (i >= 0) list.splice(i, 1);
+    },
+  };
+  const old = globalThis.global.workspace_manager;
+  const oldTime = globalThis.global.get_current_time;
+  globalThis.global.workspace_manager = wm;
+  globalThis.global.get_current_time = () => 1;
+  try {
+    const self = makeSelf({ layout: 'dwindle' });
+    self._keyedPrimary = 'eDP-1';
+    self.monitors.connectors = () => ['eDP-1', 'HDMI-1'];
+    self.monitors.regroupWindow = () => {};
+    self.layouts.retileWorkspace = () => {};
+    self.layouts.retileAll = () => {};
+    self.borders.updateBorders = () => {};
+    self.workspaces.showPopup = () => {};
+    self.signals.addTimeout = (_delay, cb) => { cb(); return 1; };
+    const sourceKey = groupKey(self.geometry.wsIndex(ws2), 'DP-1');
+    self.monitors.groupObjFor(ws2, 'DP-1');
+    self._workspaceLayouts.set(sourceKey, 'master-stack');
+    self._masterRatios.set(sourceKey, 0.72);
+    self._stackRatios.set(sourceKey, new Map([[0, 1.4], [1, 0.6]]));
+    const mkWin = (id) => {
+      const w = fakeWin({ id, monitor: 0 });
+      w.get_compositor_private = () => ({});
+      w._plaidHomeWs = ws2;
+      w._currentWs = ws2;
+      w.get_workspace = () => w._currentWs;
+      w.change_workspace = (target) => { w._currentWs = target; };
+      self._windowWorkspaces.set(w, ws2);
+      self._windowMonitors.set(w, 'DP-1');
+      ws2.windows.push(w);
+      return w;
+    };
+    const w1 = mkWin(1);
+    const w2 = mkWin(2);
+    self.windows.getWorkspaceOrder(ws2).push(w2, w1);
+    const targetIdx = self.geometry.wsIndex(ws3);
+
+    self.monitors.processMonitorsChanged();
+
+    assert.equal(w1.get_workspace(), ws3);
+    assert.equal(w2.get_workspace(), ws3);
+    assert.equal(self.windows.getWorkspaceLayout(ws3, 0), 'master-stack');
+    assert.equal(self.layouts.getMasterRatio(ws3, 0), 0.72);
+    assert.deepEqual([...self.layouts.getStackRatios(ws3, 0)], [[0, 1.4], [1, 0.6]]);
+    assert.deepEqual(self.windows.getWorkspaceOrder(ws3), [w2, w1]);
+    assert.equal(self.monitors.evacuationOriginalState(ws3).layout, 'dwindle');
+
+    self.persistence.savePersistedLayouts();
+    const savedLayouts = self._settings.get_strv('workspace-layouts');
+    assert.ok(savedLayouts.includes(`${targetIdx}:dwindle`), JSON.stringify(savedLayouts));
+    assert.ok(!savedLayouts.includes(`${targetIdx}:master-stack`), 'temporary layout not persisted');
+    assert.ok(!self._settings.get_strv('workspace-master-ratios')
+        .some(e => e.startsWith(`${targetIdx}:`)), 'temporary ratio not persisted');
+    assert.ok(!self._settings.get_strv('workspace-stack-ratios')
+        .some(e => e.startsWith(`${targetIdx}:`)), 'temporary stack ratios not persisted');
+
+    self.monitors.connectors = () => ['eDP-1', 'DP-1', 'HDMI-1'];
+    w1.get_monitor = () => 1;
+    w2.get_monitor = () => 1;
+    self.monitors.processMonitorsChanged();
+
+    assert.equal(w1.get_workspace(), ws2);
+    assert.equal(w2.get_workspace(), ws2);
+    assert.equal(self._workspaceLayouts.has(targetIdx), false);
+    assert.equal(self._masterRatios.has(targetIdx), false);
+    assert.equal(self._stackRatios.has(targetIdx), false);
+    assert.equal(self._workspaceOrders.has(ws3), false);
+    assert.equal(self._workspaceLayouts.get(sourceKey), 'master-stack');
+    assert.equal(self._masterRatios.get(sourceKey), 0.72);
+    assert.equal(self.monitors._evacuated.size, 0);
+    assert.equal(self.monitors._evacGroupState.size, 0);
+  } finally {
+    globalThis.global.workspace_manager = old;
+    globalThis.global.get_current_time = oldTime;
+  }
+});
+
+test('Monitors: evacuation clones a fixed group dwindle tree without mutating the source', () => {
+  const makeWs = (windows = []) => ({ windows, list_windows() { return this.windows; } });
+  const ws1 = makeWs([]);
+  const ws2 = makeWs([]);
+  const ws3 = makeWs([]);
+  const list = [ws1, ws2, ws3];
+  const wm = {
+    get_n_workspaces: () => list.length,
+    get_workspace_by_index: (i) => list[i] ?? null,
+    get_active_workspace: () => ws1,
+    append_new_workspace: () => {
+      const ws = makeWs([]);
+      list.push(ws);
+      return ws;
+    },
+    remove_workspace: (ws) => {
+      const i = list.indexOf(ws);
+      if (i >= 0) list.splice(i, 1);
+    },
+  };
+  const old = globalThis.global.workspace_manager;
+  const oldTime = globalThis.global.get_current_time;
+  globalThis.global.workspace_manager = wm;
+  globalThis.global.get_current_time = () => 1;
+  try {
+    const self = makeSelf({ layout: 'dwindle' });
+    self._keyedPrimary = 'eDP-1';
+    self.monitors.connectors = () => ['eDP-1', 'HDMI-1'];
+    self.monitors.regroupWindow = () => {};
+    self.layouts.retileWorkspace = () => {};
+    self.layouts.retileAll = () => {};
+    self.borders.updateBorders = () => {};
+    self.workspaces.showPopup = () => {};
+    self.signals.addTimeout = (_delay, cb) => { cb(); return 1; };
+    const sourceGroup = {
+      plaidGroup: true, fixed: true, workspace: null, monitor: 1,
+      connector: 'DP-1', key: 'm@DP-1',
+    };
+    self._fixedGroupObjs.set('DP-1', sourceGroup);
+    self._workspaceLayouts.set('m@DP-1', 'dwindle');
+    const mkWin = (id) => {
+      const w = fakeWin({ id, monitor: 0 });
+      w.get_compositor_private = () => ({});
+      w._plaidHomeWs = ws2;
+      w._currentWs = ws2;
+      w.get_workspace = () => w._currentWs;
+      w.change_workspace = (target) => { w._currentWs = target; };
+      self._windowWorkspaces.set(w, ws2);
+      self._windowMonitors.set(w, 'DP-1');
+      ws2.windows.push(w);
+      return w;
+    };
+    const w1 = mkWin(1);
+    const w2 = mkWin(2);
+    const sourceTree = split('h', 0.8, leaf(w1), leaf(w2));
+    self._bspTrees.set(sourceGroup, sourceTree);
+
+    self.monitors.processMonitorsChanged();
+
+    assert.equal(w1.get_workspace(), ws3);
+    assert.equal(w2.get_workspace(), ws3);
+    const destGroup = self.monitors.groupObj(ws3, 0);
+    const destTree = self._bspTrees.get(destGroup);
+    assert.ok(destTree, 'destination tree seeded');
+    assert.notEqual(destTree, sourceTree, 'tree cloned, not shared');
+    assert.equal(self.bsp.dwindleShapeToString(destTree), 'h0.8000(l,l)');
+    assert.deepEqual(self.bsp.bspCollectWindows(destTree), [w1, w2]);
+    assert.equal(self.bsp.dwindleShapeToString(self._bspTrees.get(sourceGroup)), 'h0.8000(l,l)');
+    assert.deepEqual(self.bsp.bspCollectWindows(self._bspTrees.get(sourceGroup)), [w1, w2]);
+
+    self.monitors.connectors = () => ['eDP-1', 'DP-1', 'HDMI-1'];
+    w1.get_monitor = () => 1;
+    w2.get_monitor = () => 1;
+    self.monitors.processMonitorsChanged();
+
+    assert.equal(self._bspTrees.has(destGroup), false, 'temporary destination tree removed');
+    assert.equal(self.bsp.dwindleShapeToString(self._bspTrees.get(sourceGroup)), 'h0.8000(l,l)');
+  } finally {
+    globalThis.global.workspace_manager = old;
+    globalThis.global.get_current_time = oldTime;
+  }
+});
+
 test('Monitors: unmanaged windows are not evacuated or counted', () => {
   const makeWs = (windows = []) => ({ windows, list_windows() { return this.windows; } });
   const parking = makeWs([]);

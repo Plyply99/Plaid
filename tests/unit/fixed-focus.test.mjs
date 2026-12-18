@@ -171,6 +171,25 @@ test('getVisibleFlairWindows: never includes the background app', () => {
   });
 });
 
+test('getVisibleFlairWindows: excludes the dropdown terminal until revealed', () => {
+  withFixedMonitors((ws1, ws2) => {
+    const { self, primary } = fixedSelf(ws1, ws2);
+    const ddt = fakeWin({ id: 11, monitor: 0 });
+    ddt.get_workspace = () => ws2;
+    ddt._plaidDdtRevealed = false;
+    self._dropdownWin = ddt;
+    ws1.list_windows = () => [];
+    ws2.list_windows = () => [primary, ddt];
+
+    let flair = self.windows.getVisibleFlairWindows(ws2).map(w => w.get_id());
+    assert.ok(!flair.includes(ddt.get_id()), 'unrevealed DDT excluded');
+
+    ddt._plaidDdtRevealed = true;
+    flair = self.windows.getVisibleFlairWindows(ws2).map(w => w.get_id());
+    assert.ok(flair.includes(ddt.get_id()), 'revealed DDT included');
+  });
+});
+
 test('moveFocus: reaches a fixed secondary window across workspaces', () => {
   withFixedMonitors((ws1, ws2) => {
     const { self, primary, dp } = fixedSelf(ws1, ws2);

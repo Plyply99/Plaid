@@ -313,7 +313,7 @@ export class Windows extends PlaidSubsystem {
             this.core.debugLog(`hide applied: ${win.get_wm_class_instance() || '?'}`);
         }
         if (!win._plaidInvisibleTimer) {
-            win._plaidInvisibleTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 2500, () => {
+            win._plaidInvisibleTimer = this.core.signals.addTimeout(2500, () => {
                 win._plaidInvisibleTimer = 0;
                 if (!this.core._settings) return GLib.SOURCE_REMOVE;
                 const fr = win.get_frame_rect();
@@ -488,19 +488,18 @@ export class Windows extends PlaidSubsystem {
         if (this.core._pendingWarp) this.core._pendingWarp.delete(win);
         if (this.core._newWindowSet) this.core._newWindowSet.delete(win);
         if (win._plaidInvisibleTimer) {
-            GLib.source_remove(win._plaidInvisibleTimer);
+            this.core.signals.removeSource(win._plaidInvisibleTimer);
             win._plaidInvisibleTimer = 0;
         }
         if (win._plaidSettlePollId) {
             // The poll self-stops next tick via the _windowWorkspaces guard,
             // but remove it eagerly so no source id outlives the window.
-            GLib.source_remove(win._plaidSettlePollId);
+            this.core.signals.removeSource(win._plaidSettlePollId);
             win._plaidSettlePollId = 0;
         }
         win._plaidSettleUntil = 0;
         if (win._plaidSettleRetryId) {
-            GLib.source_remove(win._plaidSettleRetryId);
-            this.core.signals.untrackSource(win._plaidSettleRetryId);
+            this.core.signals.removeSource(win._plaidSettleRetryId);
             win._plaidSettleRetryId = 0;
         }
         win._plaidSettleMin = null;
@@ -732,6 +731,9 @@ export class Windows extends PlaidSubsystem {
                 // and the clone paints its source actor — Flair attached there
                 // would show as rounded borders/blur in the background.
                 if (win === this.core._backgroundAppWin) continue;
+                // The DDT is held hidden at its centered spawn geometry until
+                // positioned; Flair would paint a visible clone there.
+                if (win === this.core._dropdownWin && !win._plaidDdtRevealed) continue;
                 if (w !== ws &&
                     !fixedConns.has(this.core.monitors.windowMonitor(win)))
                     continue;
@@ -1225,11 +1227,11 @@ export class Windows extends PlaidSubsystem {
             for (const win of [...this.core._windowWorkspaces.keys()]) {
                 this.disconnectWindowSignals(win);
                 if (win._plaidInvisibleTimer) {
-                    GLib.source_remove(win._plaidInvisibleTimer);
+                    this.core.signals.removeSource(win._plaidInvisibleTimer);
                     win._plaidInvisibleTimer = 0;
                 }
                 if (win._plaidSettlePollId) {
-                    GLib.source_remove(win._plaidSettlePollId);
+                    this.core.signals.removeSource(win._plaidSettlePollId);
                     win._plaidSettlePollId = 0;
                 }
             }

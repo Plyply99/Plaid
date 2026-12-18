@@ -27,7 +27,7 @@ export class Persistence {
         // (disable() flushes synchronously regardless.)
         if (now - this.core._saveDirtySince >= 60000) {
             if (this.core._workspaceLayoutsSaveId) {
-                GLib.source_remove(this.core._workspaceLayoutsSaveId);
+                this.core.signals.removeSource(this.core._workspaceLayoutsSaveId);
                 this.core._workspaceLayoutsSaveId = 0;
             }
             this.core._saveDirtySince = 0;
@@ -35,8 +35,8 @@ export class Persistence {
             return;
         }
         if (this.core._workspaceLayoutsSaveId)
-            GLib.source_remove(this.core._workspaceLayoutsSaveId);
-        this.core._workspaceLayoutsSaveId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 10000, () => {
+            this.core.signals.removeSource(this.core._workspaceLayoutsSaveId);
+        this.core._workspaceLayoutsSaveId = this.core.signals.addTimeout(10000, () => {
             this.core._workspaceLayoutsSaveId = 0;
             if (!this.core._settings || this.core._shuttingDown) return GLib.SOURCE_REMOVE;
             this.core._saveDirtySince = 0;
@@ -62,22 +62,32 @@ export class Persistence {
             for (let i = 1; i < n; i++) {
                 const ws = global.workspace_manager.get_workspace_by_index(i);
                 if (!ws) continue;
-                bareLayouts.push(`${i}:${this.core.windows.getWorkspaceLayout(ws)}`);
-                const mr = this.core._masterRatios.get(i);
+                const evac = this.core.monitors.evacuationOriginalState(ws);
+                const layout = evac ? evac.layout : this.core.windows.getWorkspaceLayout(ws);
+                bareLayouts.push(`${i}:${layout}`);
+                const mr = evac
+                    ? (evac.masterLive ? evac.masterRaw : undefined)
+                    : this.core._masterRatios.get(i);
                 if (mr !== undefined)
                     bareMaster.push(`${i}:${mr}`);
-                const sr = this.core._stackRatios.get(i);
+                const sr = evac
+                    ? (evac.stackLive ? evac.stackRaw : undefined)
+                    : this.core._stackRatios.get(i);
                 if (sr && sr.size > 0) {
                     const idx = [];
                     for (const [k, v] of sr)
                         idx.push(`${k}:${v}`);
                     bareStack.push(`${i}:${idx.join(',')}`);
                 }
-                const group = this.core.monitors.groupObj(ws, this.core.monitors.primaryMonitorIndex());
-                const tree = this.core._bspTrees.get(group);
-                if (tree && tree.type === 'split' &&
-                    this.core.windows.getWorkspaceLayout(ws) === 'dwindle')
-                    dwindleRaw.set(i, this.core.bsp.dwindleShapeToString(tree));
+                if (evac) {
+                    if (evac.treeShape)
+                        dwindleRaw.set(i, evac.treeShape);
+                } else {
+                    const group = this.core.monitors.groupObj(ws, this.core.monitors.primaryMonitorIndex());
+                    const tree = this.core._bspTrees.get(group);
+                    if (tree && tree.type === 'split' && layout === 'dwindle')
+                        dwindleRaw.set(i, this.core.bsp.dwindleShapeToString(tree));
+                }
             }
         }
 
@@ -417,7 +427,7 @@ export class Persistence {
 
     destroy() {
         if (this.core._workspaceLayoutsSaveId) {
-            GLib.source_remove(this.core._workspaceLayoutsSaveId);
+            this.core.signals.removeSource(this.core._workspaceLayoutsSaveId);
             this.core._workspaceLayoutsSaveId = 0;
         }
         this.savePersistedLayouts();

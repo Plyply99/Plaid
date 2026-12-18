@@ -61,6 +61,19 @@ export function decodeMonitorEntry(entry) {
     return { connector, value };
 }
 
+// Deep-copy a BSP tree, keeping only leaves for the windows being evacuated.
+function cloneTreeForWindows(node, allowed) {
+    if (!node || node.type === 'empty') return null;
+    if (node.type === 'leaf')
+        return allowed.has(node.window) ? { type: 'leaf', window: node.window } : null;
+    if (node.type !== 'split') return null;
+    const first = cloneTreeForWindows(node.first, allowed);
+    const second = cloneTreeForWindows(node.second, allowed);
+    if (!first) return second;
+    if (!second) return first;
+    return { type: 'split', direction: node.direction, ratio: node.ratio, first, second };
+}
+
 export class Monitors extends PlaidSubsystem {
     constructor(core) {
         super(core);
@@ -69,6 +82,9 @@ export class Monitors extends PlaidSubsystem {
         this._evacuated = new Map();
         this._evacTargets = new Map();
         this._createdEvacTargets = new Set();
+        // Destination workspace arrangement copied from the lost display's
+        // group, keyed by target workspace, with the original state for restore.
+        this._evacGroupState = new Map();
     }
 
     _sourceWorkspace(win) {
@@ -111,9 +127,170 @@ export class Monitors extends PlaidSubsystem {
         return created;
     }
 
+    _sourceArrangement(connector, sourceIdx, sourceWs) {
+        const fixed = this.core._fixedGroupObjs?.get(connector);
+        if (fixed)
+            return { key: fixed.key || `m@${connector}`, group: fixed };
+        const byConnector = sourceWs ? this.core._groupObjs?.get(sourceWs)?.get(connector) : null;
+        if (byConnector)
+            return { key: byConnector.key || groupKey(sourceIdx, connector), group: byConnector };
+        if (sourceIdx >= 0)
+            return { key: groupKey(sourceIdx, connector), group: null };
+        return { key: `m@${connector}`, group: null };
+    }
+
+    _snapshotEvacuationArrangement(connector, sourceIdx, sourceWs, list) {
+        const wins = new Set(list.map(d => d.win));
+        const { key: sourceKey, group: sourceGroup } =
+            this._sourceArrangement(connector, sourceIdx, sourceWs);
+        const defaultLayout = this.core._settings
+            ? this.core._settings.get_string('layout') : 'dwindle';
+        const layout = this.core._workspaceLayouts?.get(sourceKey)
+            ?? this.core._persistedLayoutByIndex?.get(sourceKey)
+            ?? defaultLayout;
+        const master = this.core._masterRatios?.get(sourceKey)
+            ?? this.core._persistedMasterByIndex?.get(sourceKey)
+            ?? 0.5;
+        const liveStack = this.core._stackRatios?.get(sourceKey);
+        const persistedStack = this.core._persistedStackByIndex?.get(sourceKey);
+        const stack = new Map(liveStack ?? persistedStack ?? []);
+        const sourceTree = sourceGroup ? this.core._bspTrees?.get(sourceGroup) : null;
+        const tree = layout === 'dwindle'
+            ? cloneTreeForWindows(sourceTree, wins) : null;
+        const order = [];
+        const add = (w) => {
+            if (w && wins.has(w) && !order.includes(w)) order.push(w);
+        };
+        if (sourceWs && this.core.windows?.getWorkspaceOrder) {
+            for (const w of this.core.windows.getWorkspaceOrder(sourceWs)) add(w);
+        }
+        if (sourceTree && this.core.bsp?.bspCollectWindows) {
+            for (const w of this.core.bsp.bspCollectWindows(sourceTree)) add(w);
+        }
+        for (const d of list) add(d.win);
+        return { sourceKey, layout, master, stack, tree, order };
+    }
+
+    // Seed the destination primary workspace with the lost display group's
+    // layout, ratios, tree and window order, keeping the original state so it
+    // can be restored once the windows leave.
+    _applyEvacuationArrangement(connector, sourceIdx, source, target, list) {
+        if (this._evacGroupState.has(target)) return this._evacGroupState.get(target);
+        const primaryMon = this.primaryMonitorIndex();
+        const destGroup = this.groupObj(target, primaryMon);
+        const destKey = this.groupKeyFor(this.core.geometry.wsIndex(target), primaryMon);
+        const snap = this._snapshotEvacuationArrangement(connector, sourceIdx, source, list);
+        const orig = {
+            layoutLive: this.core._workspaceLayouts?.has(destKey),
+            layoutRaw: this.core._workspaceLayouts?.get(destKey),
+            layout: this.core.windows.getWorkspaceLayout(target, primaryMon),
+            masterLive: this.core._masterRatios?.has(destKey),
+            masterRaw: this.core._masterRatios?.get(destKey),
+            stackLive: this.core._stackRatios?.has(destKey),
+            stackRaw: this.core._stackRatios?.has(destKey)
+                ? new Map(this.core._stackRatios.get(destKey)) : undefined,
+            treeHad: this.core._bspTrees?.has(destGroup),
+            treeRaw: this.core._bspTrees?.get(destGroup),
+            leafHad: this.core._dwindleLeafSigs?.has(destGroup),
+            leafRaw: this.core._dwindleLeafSigs?.get(destGroup),
+            orderHad: this.core._workspaceOrders?.has(target),
+            order: this.core._workspaceOrders?.has(target)
+                ? [...this.core._workspaceOrders.get(target)] : null,
+            treeShape: null,
+        };
+        const origTree = orig.treeRaw;
+        if (orig.layout === 'dwindle' && origTree && origTree.type === 'split' &&
+            this.core.bsp?.dwindleShapeToString)
+            orig.treeShape = this.core.bsp.dwindleShapeToString(origTree);
+
+        this.core._workspaceLayouts?.set(destKey, snap.layout);
+        this.core._masterRatios?.set(destKey, snap.master);
+        this.core._stackRatios?.set(destKey, new Map(snap.stack));
+        if (this.core._bspTrees) {
+            if (snap.tree) this.core._bspTrees.set(destGroup, snap.tree);
+            else this.core._bspTrees.delete(destGroup);
+        }
+        if (this.core._dwindleLeafSigs) this.core._dwindleLeafSigs.delete(destGroup);
+        const state = {
+            target,
+            sourceKey: snap.sourceKey,
+            destGroup,
+            destKey,
+            orig,
+            order: snap.order,
+            evacWins: new Set(list.map(d => d.win)),
+            orderApplied: false,
+        };
+        this._evacGroupState.set(target, state);
+        return state;
+    }
+
+    _applyEvacuationOrder(state) {
+        if (!state || state.orderApplied || !this.core._workspaceOrders) return;
+        const existing = this.core._workspaceOrders.get(state.target) || [];
+        const extras = existing.filter(w =>
+            !state.evacWins.has(w) && !state.order.includes(w));
+        this.core._workspaceOrders.set(state.target,
+            [...state.order, ...extras]);
+        state.orderApplied = true;
+    }
+
+    evacuationOriginalState(ws) {
+        return this._evacGroupState?.get(ws)?.orig ?? null;
+    }
+
+    _restoreMapEntry(map, key, had, value) {
+        if (!map) return;
+        if (had) map.set(key, value);
+        else map.delete(key);
+    }
+
+    _clearEvacGroupState(target) {
+        const state = this._evacGroupState?.get(target);
+        if (!state) return;
+        const { destGroup, destKey, orig } = state;
+        this._restoreMapEntry(this.core._workspaceLayouts, destKey, orig.layoutLive, orig.layoutRaw);
+        this._restoreMapEntry(this.core._masterRatios, destKey, orig.masterLive, orig.masterRaw);
+        this._restoreMapEntry(this.core._stackRatios, destKey, orig.stackLive, orig.stackRaw);
+        if (destGroup) {
+            this._restoreMapEntry(this.core._bspTrees, destGroup, orig.treeHad, orig.treeRaw);
+            this._restoreMapEntry(this.core._dwindleLeafSigs, destGroup, orig.leafHad, orig.leafRaw);
+        }
+        if (this.core._workspaceOrders) {
+            const current = this.core._workspaceOrders.get(target) || [];
+            const kept = current.filter(w => !state.evacWins.has(w));
+            if (orig.orderHad) {
+                for (const w of orig.order || []) {
+                    if (!kept.includes(w)) kept.push(w);
+                }
+                this.core._workspaceOrders.set(target, kept);
+            } else if (kept.length > 0) {
+                this.core._workspaceOrders.set(target, kept);
+            } else {
+                this.core._workspaceOrders.delete(target);
+            }
+        }
+        this._evacGroupState.delete(target);
+    }
+
+    _cleanupEvacuationGroups() {
+        if (!this._evacGroupState) return;
+        for (const target of [...this._evacGroupState.keys()]) {
+            let stillUsed = false;
+            for (const entry of this._evacuated.values()) {
+                if (entry.targetWs === target) {
+                    stillUsed = true;
+                    break;
+                }
+            }
+            if (!stillUsed) this._clearEvacGroupState(target);
+        }
+    }
+
     _cleanupEvacuation(connected) {
         const wm = global.workspace_manager;
         if (!wm) return;
+        this._cleanupEvacuationGroups();
         for (const key of [...this._evacTargets.keys()]) {
             if (connected.has(key.split('|')[0]))
                 this._evacTargets.delete(key);
@@ -631,6 +808,12 @@ export class Monitors extends PlaidSubsystem {
             for (const [key, list] of sorted) {
                 const target = this._pickEvacuationWorkspace(key, used);
                 if (!target) continue;
+                const [connector, idxStr] = key.split('|');
+                const sourceIdx = parseInt(idxStr, 10);
+                const source = list[0]?.source || null;
+                const existingState = this._evacGroupState.get(target);
+                const state = this._applyEvacuationArrangement(
+                    connector, sourceIdx, source, target, list);
                 for (const d of list) {
                     this._evacuated.set(d.win, {
                         connector: d.prev,
@@ -649,6 +832,7 @@ export class Monitors extends PlaidSubsystem {
                         if (num >= 1) targetIndexes.add(num);
                     }
                 }
+                if (!existingState) this._applyEvacuationOrder(state);
             }
 
             for (const win of [...map.keys()]) {
@@ -683,7 +867,8 @@ export class Monitors extends PlaidSubsystem {
                     if (win.get_workspace() !== target)
                         win.change_workspace(target);
                     const tws = win.get_workspace();
-                    if (this.monitorTiled(mon) &&
+                    const arrangementSeeded = this._evacGroupState.has(tws);
+                    if (!arrangementSeeded && this.monitorTiled(mon) &&
                         this.core.windows.getWorkspaceLayout(tws, mon) === 'dwindle') {
                         const group = this.groupObj(tws, mon);
                         const tree = this.core.bsp.bspGetTree(group);
@@ -767,8 +952,7 @@ export class Monitors extends PlaidSubsystem {
 
     destroy() {
         if (this.core._monitorSettleId) {
-            GLib.source_remove(this.core._monitorSettleId);
-            this.core.signals.untrackSource(this.core._monitorSettleId);
+            this.core.signals.removeSource(this.core._monitorSettleId);
             this.core._monitorSettleId = 0;
         }
         super.destroy();
