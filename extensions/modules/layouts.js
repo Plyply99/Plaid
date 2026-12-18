@@ -1,5 +1,3 @@
-import GLib from 'gi://GLib';
-
 // Workspace retile orchestration and the master-stack / dwindle layout
 // implementation. Methods live on this subsystem class.
 

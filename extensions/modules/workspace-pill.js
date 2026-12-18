@@ -66,7 +66,7 @@ export class WorkspacePill extends PlaidSubsystem {
         // mid-cycle (stacking/redraw) and a destroy/create there can segfault.
         // Coalesce the update onto the idle loop instead.
         if (!this.core._settings || this.core._shuttingDown || this.core._workspacePillUpdateId) return;
-        this.core._workspacePillUpdateId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+        this.core._workspacePillUpdateId = this.core.signals.addIdle(() => {
             this.core._workspacePillUpdateId = 0;
             if (!this.core._settings || this.core._shuttingDown) return GLib.SOURCE_REMOVE;
             this.updateWorkspacePill();
@@ -163,7 +163,7 @@ export class WorkspacePill extends PlaidSubsystem {
 
     restoreWorkspacePill() {
         if (this.core._workspacePillUpdateId) {
-            GLib.source_remove(this.core._workspacePillUpdateId);
+            this.core.signals.removeSource(this.core._workspacePillUpdateId);
             this.core._workspacePillUpdateId = 0;
         }
         if (this.core._workspacePill) {

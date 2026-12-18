@@ -31,7 +31,7 @@ export class PointerFocus extends PlaidSubsystem {
             return;
         }
         if (this.core._pointerFocusId) return;
-        this.core._pointerFocusId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => {
+        this.core._pointerFocusId = this.core.signals.addTimeout(200, () => {
             if (!this.core._settings) return GLib.SOURCE_REMOVE;
             this.pointerFocusTick();
             return GLib.SOURCE_CONTINUE;
@@ -43,7 +43,7 @@ export class PointerFocus extends PlaidSubsystem {
         // Re-enabled, the first move focuses the window under the pointer.
         this.core._pointerFocusHover = null;
         if (this.core._pointerFocusId) {
-            GLib.source_remove(this.core._pointerFocusId);
+            this.core.signals.removeSource(this.core._pointerFocusId);
             this.core._pointerFocusId = 0;
         }
     }

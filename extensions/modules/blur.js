@@ -802,7 +802,7 @@ export class Blur extends PlaidSubsystem {
                     // restacked can fire before mutter finishes the re-stack;
                     // re-check once after it settles (only if we moved).
                     if (!recheck && !this.core._blurStackRecheckId) {
-                        this.core._blurStackRecheckId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+                        this.core._blurStackRecheckId = this.core.signals.addIdle(() => {
                             this.core._blurStackRecheckId = 0;
                             if (!this.core._settings) return GLib.SOURCE_REMOVE;
                             this.syncBlurStackingNow(true);
@@ -847,7 +847,7 @@ export class Blur extends PlaidSubsystem {
     removeAllBlurs() {
         if (!this.core._windowBlurs) return;
         if (this.core._blurStackRecheckId) {
-            GLib.source_remove(this.core._blurStackRecheckId);
+            this.core.signals.removeSource(this.core._blurStackRecheckId);
             this.core._blurStackRecheckId = 0;
         }
         // Fresh attempt on the next blur enable, including windows stuck on the

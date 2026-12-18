@@ -124,20 +124,16 @@ test('entry point stays small and free of lifecycle wrappers', () => {
   assert.ok(!/^[A-Za-z_$][\w$]*\s*\(/m.test(code), 'no calls at module scope');
 });
 
-test('every GLib source is tracked or owned by a cleaned-up field', () => {
+test('every GLib source goes through the Signals tracker', () => {
   const files = [join(ext, 'extension.js'), ...moduleFiles];
   const missed = [];
 
   for (const file of files) {
+    if (file.endsWith(join('modules', 'signals.js'))) continue; // the tracker helpers
     const src = readFileSync(file, 'utf8');
     for (const [index, line] of src.split('\n').entries()) {
-      if (!/GLib\.(timeout_add|idle_add|timeout_add_seconds)\s*\(/.test(line)) continue;
-      if (file.endsWith(join('modules', 'signals.js'))) continue; // the tracker helpers
-
-      const wrapped = /this\._add(?:Timeout|Idle)\s*\(/.test(line);
-      const assigned = /(?:^|\s)(?:const\s+)?[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\s*=\s*GLib\.(?:timeout_add|idle_add|timeout_add_seconds)\s*\(/.test(line);
-      if (!wrapped && !assigned)
-        missed.push(`${file}:${index + 1}: ${line.trim()}`);
+      if (!/GLib\.(timeout_add|idle_add|timeout_add_seconds|source_remove)\s*\(/.test(line)) continue;
+      missed.push(`${file}:${index + 1}: ${line.trim()}`);
     }
   }
 

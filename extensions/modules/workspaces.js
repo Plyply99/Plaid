@@ -43,7 +43,7 @@ export class Workspaces extends PlaidSubsystem {
 
     showPopup(title, subtitle = null, duration = 3000, onActivate = null, mon = -1) {
         if (this.core._layoutPopupHideId) {
-            GLib.source_remove(this.core._layoutPopupHideId);
+            this.core.signals.removeSource(this.core._layoutPopupHideId);
             this.core._layoutPopupHideId = 0;
         }
         if (this.core._layoutPopup) {
@@ -84,7 +84,7 @@ export class Workspaces extends PlaidSubsystem {
 
         const dismissPopup = () => {
             if (this.core._layoutPopupHideId) {
-                GLib.source_remove(this.core._layoutPopupHideId);
+                this.core.signals.removeSource(this.core._layoutPopupHideId);
                 this.core._layoutPopupHideId = 0;
             }
             if (this.core._layoutPopup === popup) {
@@ -117,7 +117,7 @@ export class Workspaces extends PlaidSubsystem {
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
         });
 
-        this.core._layoutPopupHideId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, duration, () => {
+        this.core._layoutPopupHideId = this.core.signals.addTimeout(duration, () => {
             this.core._layoutPopupHideId = 0;
             dismissPopup();
             return GLib.SOURCE_REMOVE;
@@ -227,7 +227,7 @@ export class Workspaces extends PlaidSubsystem {
 
     destroy() {
         if (this.core._layoutPopupHideId) {
-            GLib.source_remove(this.core._layoutPopupHideId);
+            this.core.signals.removeSource(this.core._layoutPopupHideId);
             this.core._layoutPopupHideId = 0;
         }
         if (this.core._layoutPopup) {

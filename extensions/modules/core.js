@@ -470,7 +470,6 @@ export class PlaidCore {
             // restorable shell state here can block the main loop past
             // systemd's stop timeout, which is the old logout hang. Only
             // sources and signal handlers need to go before the process dies.
-            this.placement.clearAnimationTimeout();
             this.signals.destroy();
             this.procInfo.destroy();
             this.updater.destroy();

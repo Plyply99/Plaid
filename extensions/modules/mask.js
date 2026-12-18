@@ -409,9 +409,9 @@ export class Masks extends PlaidSubsystem {
 
     scheduleMaskRedraw(win, actor, effect) {
         if (effect._refreshTimeoutId) {
-            GLib.source_remove(effect._refreshTimeoutId);
+            this.core.signals.removeSource(effect._refreshTimeoutId);
         }
-        effect._refreshTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 100, () => {
+        effect._refreshTimeoutId = this.core.signals.addTimeout(100, () => {
             effect._refreshTimeoutId = 0;
             if (!this.core._settings) return GLib.SOURCE_REMOVE;
             this.core.debugLog(`mask redraw kick r=${effect._radius}`);
@@ -432,7 +432,7 @@ export class Masks extends PlaidSubsystem {
         const effect = this.core._windowMasks.get(win);
         if (!effect) return;
         if (effect._refreshTimeoutId) {
-            GLib.source_remove(effect._refreshTimeoutId);
+            this.core.signals.removeSource(effect._refreshTimeoutId);
             effect._refreshTimeoutId = 0;
         }
         const actor = win.get_compositor_private();
@@ -590,7 +590,7 @@ export class Masks extends PlaidSubsystem {
 
     teardownMaskEffect(win, effect) {
         if (effect._refreshTimeoutId) {
-            GLib.source_remove(effect._refreshTimeoutId);
+            this.core.signals.removeSource(effect._refreshTimeoutId);
             effect._refreshTimeoutId = 0;
         }
         effect._metaWin = null;

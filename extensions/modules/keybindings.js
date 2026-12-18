@@ -302,9 +302,9 @@ export class Keybindings extends PlaidSubsystem {
         // Debounce: one edit in prefs can fire several changed:: signals, and a
         // GNOME-side shortcut change arrives as a separate schema signal.
         if (this.core._conflictScanId) {
-            GLib.source_remove(this.core._conflictScanId);
+            this.core.signals.removeSource(this.core._conflictScanId);
         }
-        this.core._conflictScanId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 300, () => {
+        this.core._conflictScanId = this.core.signals.addTimeout(300, () => {
             this.core._conflictScanId = 0;
             if (!this.core._settings) return GLib.SOURCE_REMOVE;
             // Re-GRAB, not just re-scan. A live edit (or a GNOME-side change)
@@ -382,7 +382,7 @@ export class Keybindings extends PlaidSubsystem {
             },
         ]);
 
-        this.core._conflictDialogId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delayMs, () => {
+        this.core._conflictDialogId = this.core.signals.addTimeout(delayMs, () => {
             this.core._conflictDialogId = 0;
             if (!this.core._settings || !this.core._conflictDialog) return GLib.SOURCE_REMOVE;
             dialog.open();
@@ -395,11 +395,11 @@ export class Keybindings extends PlaidSubsystem {
         if (this.core._conflictScanId) {
             // A pending change-triggered scan must not outlive disable (or fire
             // against a stale closure after an unlock re-enable).
-            GLib.source_remove(this.core._conflictScanId);
+            this.core.signals.removeSource(this.core._conflictScanId);
             this.core._conflictScanId = 0;
         }
         if (this.core._conflictDialogId) {
-            GLib.source_remove(this.core._conflictDialogId);
+            this.core.signals.removeSource(this.core._conflictDialogId);
             this.core._conflictDialogId = 0;
         }
         if (this.core._conflictDialog) {
@@ -430,10 +430,6 @@ export class Keybindings extends PlaidSubsystem {
     destroy() {
         this.destroyConflictDialog();
         this.removeKeybindings();
-        if (this.core._conflictScanId) {
-            GLib.source_remove(this.core._conflictScanId);
-            this.core._conflictScanId = 0;
-        }
         super.destroy();
     }
 }

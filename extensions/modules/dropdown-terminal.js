@@ -172,8 +172,8 @@ export class DropdownTerminal extends PlaidSubsystem {
         const command = this.core._settings.get_string('dropdown-terminal-command');
         if (!command) return;
         this.core._dropdownPending = true;
-        if (this.core._dropdownPendingId) GLib.source_remove(this.core._dropdownPendingId);
-        this.core._dropdownPendingId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 30000, () => {
+        if (this.core._dropdownPendingId) this.core.signals.removeSource(this.core._dropdownPendingId);
+        this.core._dropdownPendingId = this.core.signals.addTimeout(30000, () => {
             this.core._dropdownPendingId = 0;
             this.core._dropdownPending = false;
             this.clearDropdownWaiters();
@@ -241,7 +241,7 @@ export class DropdownTerminal extends PlaidSubsystem {
             return false;
         }
         if (this.core._dropdownPendingId) {
-            GLib.source_remove(this.core._dropdownPendingId);
+            this.core.signals.removeSource(this.core._dropdownPendingId);
             this.core._dropdownPendingId = 0;
         }
         this.core._dropdownPending = false;
@@ -259,7 +259,7 @@ export class DropdownTerminal extends PlaidSubsystem {
         // reveals it once it is at the drop rect. Clear the spawn-choreography
         // timers/state here so they cannot fight that later reveal.
         if (win._plaidInvisibleTimer) {
-            GLib.source_remove(win._plaidInvisibleTimer);
+            this.core.signals.removeSource(win._plaidInvisibleTimer);
             win._plaidInvisibleTimer = 0;
         }
         if (this.core._pendingWarp && this.core._pendingWarp.has(win))
@@ -364,7 +364,7 @@ export class DropdownTerminal extends PlaidSubsystem {
         // produce — moving the terminal on every one of them used to fight the
         // switch itself.
         if (this.core._dropdownSyncId) return;
-        this.core._dropdownSyncId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {
+        this.core._dropdownSyncId = this.core.signals.addTimeout(120, () => {
             this.core._dropdownSyncId = 0;
             if (!this.core._settings) return GLib.SOURCE_REMOVE;
             this.syncDropdownWorkspace();
@@ -489,11 +489,11 @@ export class DropdownTerminal extends PlaidSubsystem {
         this.clearDropdownWindow(false);
         this.minimizeSurvivingDropdowns();
         if (this.core._dropdownPendingId) {
-            GLib.source_remove(this.core._dropdownPendingId);
+            this.core.signals.removeSource(this.core._dropdownPendingId);
             this.core._dropdownPendingId = 0;
         }
         if (this.core._dropdownSyncId) {
-            GLib.source_remove(this.core._dropdownSyncId);
+            this.core.signals.removeSource(this.core._dropdownSyncId);
             this.core._dropdownSyncId = 0;
         }
         if (this.core._dropdownSettingsChangedId) {

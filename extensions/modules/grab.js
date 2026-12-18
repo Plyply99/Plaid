@@ -231,7 +231,7 @@ export class Grab extends PlaidSubsystem {
         this.stopLiveResizeLoop();
         this._loopMode = mode;
 
-        this.core._liveResizeId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 16, () => {
+        this.core._liveResizeId = this.core.signals.addTimeout(16, () => {
             if (!this.core._settings || !metaWindow || !this.core._grabOp) {
                 this.core._liveResizeId = 0;
                 return GLib.SOURCE_REMOVE;
@@ -410,7 +410,7 @@ export class Grab extends PlaidSubsystem {
 
     stopLiveResizeLoop() {
         if (this.core._liveResizeId) {
-            GLib.source_remove(this.core._liveResizeId);
+            this.core.signals.removeSource(this.core._liveResizeId);
             this.core._liveResizeId = 0;
         }
         this._loopMode = null;

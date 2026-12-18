@@ -21,15 +21,11 @@ export class Placement {
         return 0.1 * Math.max(0.1, stSettings.slow_down_factor);
     }
 
-    clearAnimationTimeout() {
+    cancelAnimation() {
         if (this.core._animTickId) {
-            GLib.source_remove(this.core._animTickId);
+            this.core.signals.removeSource(this.core._animTickId);
             this.core._animTickId = 0;
         }
-    }
-
-    cancelAnimation() {
-        this.clearAnimationTimeout();
         if (this.core._newWindowSet) {
             for (const win of this.core._newWindowSet) {
                 // A window can be disposed mid-animation; cleanup must continue.
@@ -82,7 +78,7 @@ export class Placement {
         win._plaidHoldReveal = false;
         {
             if (win._plaidInvisibleTimer) {
-                GLib.source_remove(win._plaidInvisibleTimer);
+                this.core.signals.removeSource(win._plaidInvisibleTimer);
                 win._plaidInvisibleTimer = 0;
             }
             if (this.core._pendingWarp) this.core._pendingWarp.delete(win);
@@ -132,7 +128,7 @@ export class Placement {
             // can't force-reveal a window that later moves to an inactive
             // workspace.
             if (s.win._plaidInvisibleTimer) {
-                GLib.source_remove(s.win._plaidInvisibleTimer);
+                this.core.signals.removeSource(s.win._plaidInvisibleTimer);
                 s.win._plaidInvisibleTimer = 0;
             }
             // Revealing = leaving the pending-warp state NOW: the offscreen
@@ -181,10 +177,10 @@ export class Placement {
             };
             s.win._plaidSettleUntil = Date.now() + 6000;
             if (s.win._plaidSettlePollId) {
-                GLib.source_remove(s.win._plaidSettlePollId);
+                this.core.signals.removeSource(s.win._plaidSettlePollId);
                 s.win._plaidSettlePollId = 0;
             }
-            s.win._plaidSettlePollId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 400, () => {
+            s.win._plaidSettlePollId = this.core.signals.addTimeout(400, () => {
                 const w = s.win;
                 if (!this.core._settings || !w || !w.get_compositor_private() ||
                     !this.core._windowWorkspaces || !this.core._windowWorkspaces.has(w)) {
@@ -589,7 +585,7 @@ export class Placement {
             // poll would silently skip the client-resize correction
             // for give-up windows. The poll self-expires at 6s.
             if (win._plaidInvisibleTimer) {
-                GLib.source_remove(win._plaidInvisibleTimer);
+                this.core.signals.removeSource(win._plaidInvisibleTimer);
                 win._plaidInvisibleTimer = 0;
             }
             this.core.signals.scheduleBorders();
@@ -767,8 +763,7 @@ export class Placement {
         win._plaidSettleMin = null;
         win._plaidSettleSnap = null;
         if (win._plaidSettleRetryId) {
-            GLib.source_remove(win._plaidSettleRetryId);
-            this.core.signals.untrackSource(win._plaidSettleRetryId);
+            this.core.signals.removeSource(win._plaidSettleRetryId);
             win._plaidSettleRetryId = 0;
         }
         win._plaidSettleFrameRef = null;
@@ -935,7 +930,7 @@ export class Placement {
                 // slow-down-factor 8 where 800ms animations sit exactly on
                 // the watchdog budget).
                 if (this.core._animTickId) {
-                    GLib.source_remove(this.core._animTickId);
+                    this.core.signals.removeSource(this.core._animTickId);
                     this.core._animTickId = 0;
                 }
                 this.core._animStates = null;
@@ -1052,7 +1047,7 @@ export class Placement {
         if (existingStates.length > 0) {
             this.core._animStates = existingStates;
             this.core._animStartTime = Date.now();
-            this.core._animTickId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 16, () => {
+            this.core._animTickId = this.core.signals.addTimeout(16, () => {
                 if (!this.core._settings) { this.core._animTickId = 0; return GLib.SOURCE_REMOVE; }
                 if (!this.core._animStates) { this.core._animTickId = 0; this.core._animating = false; return GLib.SOURCE_REMOVE; }
                 const elapsed = Date.now() - this.core._animStartTime;
@@ -1137,13 +1132,12 @@ export class Placement {
     }
 
     destroy() {
-        this.clearAnimationTimeout();
         this.cancelAnimation();
         this.core._animating = false;
         if (this.core._windowWorkspaces) {
             for (const win of this.core._windowWorkspaces.keys()) {
                 if (win._plaidSettlePollId) {
-                    GLib.source_remove(win._plaidSettlePollId);
+                    this.core.signals.removeSource(win._plaidSettlePollId);
                     win._plaidSettlePollId = 0;
                 }
             }

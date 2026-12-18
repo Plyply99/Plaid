@@ -481,7 +481,7 @@ export class Borders extends PlaidSubsystem {
         if (this.core._settings.get_int('border-animation-speed') <= 0) return;
 
         this.core.debugLog(`border animation: start (borders=${this.core._windowBorders.size} masks=${this.core._windowMasks.size})`);
-        this.core._borderAnimId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 33, () => {
+        this.core._borderAnimId = this.core.signals.addTimeout(33, () => {
             if (!this.core._settings ||
                 !this.core._settings.get_boolean('gradient-borders') ||
                 this.core._settings.get_int('border-animation-speed') <= 0) {
@@ -541,7 +541,7 @@ export class Borders extends PlaidSubsystem {
 
     stopBorderAnimation() {
         if (this.core._borderAnimId) {
-            GLib.source_remove(this.core._borderAnimId);
+            this.core.signals.removeSource(this.core._borderAnimId);
             this.core._borderAnimId = 0;
         }
     }

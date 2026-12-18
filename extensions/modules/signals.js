@@ -188,7 +188,7 @@ export class Signals extends PlaidSubsystem {
                     this.core._dwindleLeafSigs.delete(workspace);
                     this.core._queuedAnimWorkspaces.delete(workspace);
                     if (this.core._pendingRetileIds.has(workspace)) {
-                        GLib.source_remove(this.core._pendingRetileIds.get(workspace));
+                        this.removeSource(this.core._pendingRetileIds.get(workspace));
                         this.core._pendingRetileIds.delete(workspace);
                     }
                     this.core.persistence.scheduleSaveLayouts();
@@ -261,12 +261,12 @@ export class Signals extends PlaidSubsystem {
             // geometry changes hit borders naturally via size-changed.
             // One poll per switch (re-armed), cleaned up in disable().
             if (this.core._stackSettleId) {
-                GLib.source_remove(this.core._stackSettleId);
+                this.removeSource(this.core._stackSettleId);
                 this.core._stackSettleId = 0;
             }
             let settleTicks = 0;
             let settleChanged = false;
-            this.core._stackSettleId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 50, () => {
+            this.core._stackSettleId = this.addTimeout(50, () => {
                 if (!this.core._settings || ++settleTicks > 30) {
                     this.core._stackSettleId = 0;
                     // Borders refresh ONLY when the poll corrected something:
@@ -369,6 +369,8 @@ export class Signals extends PlaidSubsystem {
 
     }
 
+    // Every timeout/idle source the extension creates is tracked in this one
+    // set, and disable/shutdown drains it in a single loop.
     trackSource(id) {
         if (id && this.core._sourceIds) this.core._sourceIds.add(id);
         return id;
@@ -408,11 +410,17 @@ export class Signals extends PlaidSubsystem {
         return this.trackSource(id);
     }
 
+    // Cancel a tracked timer; already-fired/removed ids are a safe no-op.
+    removeSource(id) {
+        if (!id || !this.core._sourceIds) return;
+        if (this.core._sourceIds.delete(id))
+            GLib.source_remove(id);
+    }
+
     removeAllSources() {
         if (!this.core._sourceIds) return;
-        for (const id of this.core._sourceIds)
-            GLib.source_remove(id);
-        this.core._sourceIds.clear();
+        for (const id of [...this.core._sourceIds])
+            this.removeSource(id);
     }
 
     disconnectSignals() {
@@ -426,11 +434,13 @@ export class Signals extends PlaidSubsystem {
             win._plaidSignalsConnected = false;
         }
         this.core._windowSignals = null;
-        for (const id of this.core._pendingRetileIds.values())
-            GLib.source_remove(id);
-        this.core._pendingRetileIds.clear();
+        if (this.core._pendingRetileIds) {
+            for (const id of this.core._pendingRetileIds.values())
+                this.removeSource(id);
+            this.core._pendingRetileIds.clear();
+        }
         if (this.core._pendingBorderId) {
-            GLib.source_remove(this.core._pendingBorderId);
+            this.removeSource(this.core._pendingBorderId);
             this.core._pendingBorderId = 0;
         }
     }
@@ -441,47 +451,9 @@ export class Signals extends PlaidSubsystem {
         if (this.core._shuttingDown) return;
         this.core._shuttingDown = true;
         this.core.bgApp.cancelMarkerSweep();
-        // Tracked GLib sources (idle/timeout wrappers).
         this.removeAllSources();
-
-        // Direct source IDs owned by subsystems.
-        const sourceFields = [
-            '_pendingBorderId', '_stackSettleId', '_workspacePillUpdateId',
-            '_workspaceLayoutsSaveId', '_conflictScanId', '_conflictDialogId',
-            '_dropdownPendingId', '_dropdownSyncId', '_layoutPopupHideId',
-            '_pointerFocusId', '_liveResizeId', '_animTickId',
-            '_backgroundAppReleaseId', '_backgroundAppRestartId',
-            '_backgroundAppPendingId', '_backgroundAppParkCoalesceId',
-            '_backgroundAppParkWatchTimeoutId', '_backgroundAppParkingFixId',
-            '_backgroundAppCloneWatchId', '_bgAppRecheckId',
-        ];
-        for (const field of sourceFields) {
-            const id = this.core[field];
-            if (id) {
-                GLib.source_remove(id);
-                this.core[field] = 0;
-            }
-        }
-
-        if (this.core._pendingRetileIds) {
-            for (const id of this.core._pendingRetileIds.values())
-                GLib.source_remove(id);
+        if (this.core._pendingRetileIds)
             this.core._pendingRetileIds.clear();
-        }
-
-        if (this.core._windowWorkspaces) {
-            for (const win of this.core._windowWorkspaces.keys()) {
-                if (win._plaidInvisibleTimer) {
-                    GLib.source_remove(win._plaidInvisibleTimer);
-                    win._plaidInvisibleTimer = 0;
-                }
-                if (win._plaidSettlePollId) {
-                    GLib.source_remove(win._plaidSettlePollId);
-                    win._plaidSettlePollId = 0;
-                }
-            }
-        }
-
         this.core.borders.stopBorderAnimation();
         this.core.placement.cancelAnimation();
     }
@@ -489,11 +461,11 @@ export class Signals extends PlaidSubsystem {
     scheduleRetile(workspace) {
         if (!this.core._settings || !workspace || this.core._shuttingDown) return;
         if (this.core._pendingRetileIds.has(workspace))
-            GLib.source_remove(this.core._pendingRetileIds.get(workspace));
+            this.removeSource(this.core._pendingRetileIds.get(workspace));
         const now = Date.now();
         const last = this.core._lastRetileTimes.get(workspace) || 0;
         const delay = Math.max(0, 50 - (now - last));
-        const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
+        const id = this.addTimeout(delay, () => {
             this.core._pendingRetileIds.delete(workspace);
             if (!this.core._settings || this.core._shuttingDown) return false;
             this.core.layouts.doRetileWorkspace(workspace);
@@ -506,8 +478,8 @@ export class Signals extends PlaidSubsystem {
     scheduleBorders() {
         if (!this.core._settings || this.core._shuttingDown) return;
         if (this.core._pendingBorderId)
-            GLib.source_remove(this.core._pendingBorderId);
-        this.core._pendingBorderId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            this.removeSource(this.core._pendingBorderId);
+        this.core._pendingBorderId = this.addIdle(() => {
             this.core._pendingBorderId = 0;
             if (!this.core._settings) return false;
             this.core.borders.doUpdateBorders();
@@ -518,10 +490,6 @@ export class Signals extends PlaidSubsystem {
     destroy() {
         this.removeAllSources();
         this.disconnectSignals();
-        if (this.core._stackSettleId) {
-            GLib.source_remove(this.core._stackSettleId);
-            this.core._stackSettleId = 0;
-        }
         super.destroy();
     }
 }
