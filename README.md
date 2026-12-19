@@ -138,7 +138,6 @@ gnome-extensions install plaid@plyply99.zip
 ```
 
 Log out and back in after installing. Plaid requires a Wayland session on GNOME Shell 50 or 51.
-Plaid never changes GNOME's keybindings or edge-tiling settings.
 
 ## Window blur
 
