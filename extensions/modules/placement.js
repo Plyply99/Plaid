@@ -486,6 +486,16 @@ export class Placement {
         if (Math.abs(f.x - s.targetX) > tol || Math.abs(f.y - s.targetY) > tol ||
             Math.abs(f.width - s.targetW) > tol || Math.abs(f.height - s.targetH) > tol) {
             if (!pure) {
+                // A client on a hidden workspace can be slow to resize. Its old
+                // frame is not a minimum-size refusal; leave judgement until
+                // the workspace is shown (checkWorkspaceLandings).
+                if (this.offScreen(win)) {
+                    if (this.core._mismatchFrames)
+                        this.core._mismatchFrames.delete(win);
+                    this.core.debugLog(`anim: landing left for the switch (${kind}) id=${win.get_id()} ` +
+                        `frame=(${f.x},${f.y},${f.width},${f.height}) target=(${s.targetX},${s.targetY},${s.targetW},${s.targetH})`);
+                    return false;
+                }
                 this.core.debugLog(`anim: landing mismatch (${kind}) ${win.get_wm_class_instance() || '?'} id=${win.get_id()} minimized=${win.minimized} ` +
                     `frame=(${f.x},${f.y},${f.width},${f.height}) target=(${s.targetX},${s.targetY},${s.targetW},${s.targetH})`);
                 if (this.core._settings && this.core._settings.get_boolean('debug')) {
@@ -591,6 +601,13 @@ export class Placement {
             this.core.signals.scheduleBorders();
             this.core.borders.updateBorders();
         }
+    }
+
+    // On a workspace that is not shown.
+    offScreen(win) {
+        const ws = win.get_workspace();
+        return !!ws && ws !== global.workspace_manager.get_active_workspace() &&
+            !win.is_on_all_workspaces();
     }
 
     // A maximized or side-tiled frame is Mutter's size, not the client's:

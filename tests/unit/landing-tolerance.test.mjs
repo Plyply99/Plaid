@@ -43,27 +43,33 @@ function diagnosticRun(debug) {
   cyclic._plaidHomeWs = { _lastRemovedWindow: cyclic };
   self._bspTrees.set(ws, leaf(cyclic));
   win.get_workspace = () => ws;
-  self._settings.set_boolean('debug', debug);
-  const reads = [];
-  self.bsp.bspGetTree = (w) => {
-    reads.push('tree');
-    return self._bspTrees.get(w) ?? null;
-  };
-  self.bsp.getWindowMinSize = () => {
-    reads.push('min');
-    return { w: 0, h: 0 };
-  };
-  const shape = self.bsp.dwindleShapeToString.bind(self.bsp);
-  self.bsp.dwindleShapeToString = (tree) => {
-    reads.push('shape');
-    return shape(tree);
-  };
-  const logs = [];
-  self.debugLog = (...args) => logs.push(args.join(' '));
-  let retried = 0;
-  self.placement.retryLanding = () => retried++;
-  const accepted = self.placement.verifyAnimationLanding(s, 'tiled');
-  return { logs, reads, retried, accepted };
+  const oldWm = globalThis.global.workspace_manager;
+  globalThis.global.workspace_manager = { get_active_workspace: () => ws };
+  try {
+    self._settings.set_boolean('debug', debug);
+    const reads = [];
+    self.bsp.bspGetTree = (w) => {
+      reads.push('tree');
+      return self._bspTrees.get(w) ?? null;
+    };
+    self.bsp.getWindowMinSize = () => {
+      reads.push('min');
+      return { w: 0, h: 0 };
+    };
+    const shape = self.bsp.dwindleShapeToString.bind(self.bsp);
+    self.bsp.dwindleShapeToString = (tree) => {
+      reads.push('shape');
+      return shape(tree);
+    };
+    const logs = [];
+    self.debugLog = (...args) => logs.push(args.join(' '));
+    let retried = 0;
+    self.placement.retryLanding = () => retried++;
+    const accepted = self.placement.verifyAnimationLanding(s, 'tiled');
+    return { logs, reads, retried, accepted };
+  } finally {
+    globalThis.global.workspace_manager = oldWm;
+  }
 }
 
 test('landing diagnostic: debug on logs the saved shape and continues the check', () => {
@@ -90,16 +96,65 @@ test('landing: a stable larger frame is accepted, records the minimum, and retil
   self.placement.retryLanding = () => retried++;
   self.placement.recordObservedMin = () => {};
   self.placement.adjustPinnedTree = () => {};
-  win.get_workspace = () => ({});
-  self.signals.addTimeout = (delay, cb) => {
-    scheduled = { delay, cb };
-    return 1;
-  };
+  const ws = {};
+  win.get_workspace = () => ws;
+  const oldWm = globalThis.global.workspace_manager;
+  globalThis.global.workspace_manager = { get_active_workspace: () => ws };
+  try {
+    self.signals.addTimeout = (delay, cb) => {
+      scheduled = { delay, cb };
+      return 1;
+    };
 
-  assert.equal(self.placement.verifyAnimationLanding(s, 'tiled'), true);
-  assert.equal(retried, 0);
-  assert.equal(self._landingGivenUp.has(win), false);
-  assert.equal(scheduled.delay, 100);
+    assert.equal(self.placement.verifyAnimationLanding(s, 'tiled'), true);
+    assert.equal(retried, 0);
+    assert.equal(self._landingGivenUp.has(win), false);
+    assert.equal(scheduled.delay, 100);
+  } finally {
+    globalThis.global.workspace_manager = oldWm;
+  }
+});
+
+test('landing: an off-screen workspace defers judgement until it is shown', () => {
+  const { self, win, s } = landing({ width: 1200 });
+  const ws = {};
+  const active = {};
+  let learned = 0;
+  let bent = 0;
+  let retried = 0;
+  self.placement.recordObservedMin = () => learned++;
+  self.placement.adjustPinnedTree = () => bent++;
+  self.placement.retryLanding = () => retried++;
+  self.signals.addTimeout = () => 1;
+  win.get_workspace = () => ws;
+  const oldWm = globalThis.global.workspace_manager;
+  globalThis.global.workspace_manager = { get_active_workspace: () => active };
+  try {
+    for (let i = 0; i < 3; i++)
+      assert.equal(self.placement.verifyAnimationLanding(s, 'tiled'), false);
+    assert.deepEqual([learned, bent, retried], [0, 0, 0]);
+    assert.equal(self._mismatchFrames.has(win), false, 'hidden frames do not carry over');
+
+    globalThis.global.workspace_manager.get_active_workspace = () => ws;
+    assert.equal(self.placement.verifyAnimationLanding(s, 'tiled'), false);
+    assert.equal(learned, 0);
+    assert.equal(self._mismatchFrames.has(win), true);
+    assert.equal(self.placement.verifyAnimationLanding(s, 'tiled'), true);
+    assert.equal(learned, 1);
+    assert.equal(bent, 1);
+
+    // Sticky windows are judged even while another workspace is active.
+    const sticky = fakeWin({ id: 4, frame: { x: 0, y: 0, width: 1200, height: 800 }, sticky: true });
+    sticky.get_compositor_private = () => ({});
+    sticky.get_workspace = () => {};
+    self._mismatchFrames.set(sticky, { x: 0, y: 0, w: 1200, h: 800 });
+    globalThis.global.workspace_manager.get_active_workspace = () => active;
+    assert.equal(self.placement.verifyAnimationLanding(
+      { win: sticky, targetX: 0, targetY: 0, targetW: 1000, targetH: 1000 }, 'tiled'), true);
+    assert.equal(learned, 2);
+  } finally {
+    globalThis.global.workspace_manager = oldWm;
+  }
 });
 
 test('recordObservedMin: an explicit min-size override is never learned', () => {
