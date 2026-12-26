@@ -99,6 +99,42 @@ function withMonitors(primary, fn) {
   }
 }
 
+test('Monitors: monitors-changing arms settling before mutter moves windows', () => {
+  const self = makeSelf();
+  const handlers = {};
+  const mgr = {
+    connectObject(name, cb) { handlers[name] = cb; },
+    disconnectObject() {},
+  };
+  const oldBackend = globalThis.global.backend;
+  const oldConnect = globalThis.global.display.connectObject;
+  const oldDisconnect = globalThis.global.display.disconnectObject;
+  globalThis.global.backend = { ...(oldBackend ?? {}), get_monitor_manager: () => mgr };
+  globalThis.global.display.connectObject = () => {};
+  globalThis.global.display.disconnectObject = () => {};
+  try {
+    self.monitors.connectSignals();
+    assert.equal(typeof handlers['monitors-changing'], 'function');
+    assert.equal(typeof handlers['monitors-changed-internal'], 'function');
+    let settled = 0;
+    self.monitors.scheduleMonitorsSettled = () => { settled++; };
+    self._monitorConnCache = ['stale'];
+    self._monitorsSettling = false;
+    handlers['monitors-changing']();
+    assert.equal(self._monitorConnCache, null);
+    assert.equal(self._monitorsSettling, true);
+    assert.equal(settled, 1);
+    handlers['monitors-changed-internal']();
+    assert.equal(settled, 2);
+  } finally {
+    globalThis.global.backend = oldBackend;
+    if (oldConnect === undefined) delete globalThis.global.display.connectObject;
+    else globalThis.global.display.connectObject = oldConnect;
+    if (oldDisconnect === undefined) delete globalThis.global.display.disconnectObject;
+    else globalThis.global.display.disconnectObject = oldDisconnect;
+  }
+});
+
 test('Monitors: maps monitors to connectors and back', () => {
   withMonitors(0, () => {
     const m = new Monitors({ _monitorConnCache: null });

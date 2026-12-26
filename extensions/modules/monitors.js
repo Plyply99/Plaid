@@ -720,10 +720,14 @@ export class Monitors extends PlaidSubsystem {
     }
 
     connectSignals() {
+        // monitor-changing fires before mutter's own monitors-changed handler
+        // moves windows; arm settling there so those moves aren't mistaken for
+        // user drags between monitors.
         const mgr = this.manager();
         if (mgr) {
-            this.connectObject(mgr, 'monitors-changed-internal',
-                () => this.onMonitorsChanged());
+            for (const signal of ['monitors-changing', 'monitors-changed-internal']) {
+                this.connectObject(mgr, signal, () => this.onMonitorsChanged());
+            }
         }
         this.connectObject(global.display, 'window-entered-monitor',
             (_display, mon, win) => this.onWindowEnteredMonitor(win, mon));
